@@ -26,11 +26,12 @@ bundle = sys.argv[2]
 devices = json.loads((work / "devices.json").read_text())["result"]["devices"]
 phones = [device for device in devices
           if device["hardwareProperties"].get("platform") == "iOS"
-          and device["connectionProperties"].get("transportType") == "wired"
-          and device["connectionProperties"].get("tunnelState") == "connected"
+          and device["hardwareProperties"].get("reality") == "physical"
+          and device["connectionProperties"].get("pairingState") == "paired"
+          and device["connectionProperties"].get("tunnelState") in ("connected", "disconnected")
           and device["deviceProperties"].get("developerModeStatus") == "enabled"]
 if len(phones) != 1:
-    sys.exit("Connect exactly one unlocked iPhone by USB with Developer Mode enabled.")
+    sys.exit("Connect exactly one unlocked, paired iPhone with Developer Mode enabled. Use USB or the same Wi-Fi network as your Mac.")
 phone = phones[0]
 udid = phone["hardwareProperties"]["udid"]
 

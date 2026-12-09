@@ -19,7 +19,7 @@ GitHub의 `main`에 올라온 변경 사항은 이 프로젝트 폴더에서 `gi
 
 `Checks/publish_ios_release.sh`는 GitHub `main`의 커밋을 별도 폴더에 받아 Unity와 Xcode에서 빌드합니다. `Assets`, `Packages`, `ProjectSettings`가 마지막 배포 이후 바뀌었으면 커밋별 `ios-<커밋>` 릴리스에 서명 전 `.ipa`와 SHA-256 확인 파일을 올립니다. 빌드용 Mac에서는 Unity iOS Build Support, Xcode, GitHub CLI 로그인이 필요합니다. 자동 실행에 사용하는 macOS LaunchAgent의 이름은 `com.airportflow.release`이고, 빌드 로그는 `~/Library/Caches/AirportFlowRelease/build.log`에 남습니다.
 
-설치할 iPhone의 잠금을 풀고 USB로 Mac에 연결한 뒤 아래 명령을 실행합니다. 최신 릴리스를 내려받아 Mac에 있는 개발 프로필로 서명하고 같은 iPhone에 설치합니다. 개발 프로필이 만료되면 Xcode에서 해당 iPhone을 선택해 한 번 실행한 뒤 다시 시도합니다. 특정 릴리스를 설치할 때는 스크립트 뒤에 `ios-<커밋>` 태그를 붙입니다.
+설치할 iPhone의 잠금을 풀고 USB 또는 같은 Wi-Fi 네트워크로 Mac에 연결한 뒤 아래 명령을 실행합니다. Wi-Fi로 처음 연결할 때는 Xcode의 **Device Hub → + → Pair Nearby Device…**에서 iPhone을 페어링합니다. 스크립트는 최신 릴리스를 내려받아 Mac에 있는 개발 프로필로 서명하고 같은 iPhone에 설치합니다. 개발 프로필이 만료되면 Xcode에서 해당 iPhone을 선택해 한 번 실행한 뒤 다시 시도합니다. 특정 릴리스를 설치할 때는 스크립트 뒤에 `ios-<커밋>` 태그를 붙입니다.
 
 ```bash
 bash Checks/install_ios_release.sh
