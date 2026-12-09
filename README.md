@@ -15,6 +15,16 @@ Setup Game은 Universal 2D Renderer와 URP Asset, 직교 카메라, uGUI Canvas,
 
 GitHub의 `main`에 올라온 변경 사항은 이 프로젝트 폴더에서 `git pull --ff-only`로 받습니다. iPhone에서 업데이트를 확인하려면 아래 iOS 절차대로 새 Xcode 프로젝트를 내보낸 뒤, 연결한 iPhone을 선택하고 **Product → Run**을 실행합니다.
 
+### Mac에서 빌드하고 GitHub Releases로 배포하기
+
+`Checks/publish_ios_release.sh`는 GitHub `main`의 커밋을 별도 폴더에 받아 Unity와 Xcode에서 빌드합니다. `Assets`, `Packages`, `ProjectSettings`가 마지막 배포 이후 바뀌었으면 커밋별 `ios-<커밋>` 릴리스에 서명 전 `.ipa`와 SHA-256 확인 파일을 올립니다. 빌드용 Mac에서는 Unity iOS Build Support, Xcode, GitHub CLI 로그인이 필요합니다. 자동 실행에 사용하는 macOS LaunchAgent의 이름은 `com.airportflow.release`이고, 빌드 로그는 `~/Library/Caches/AirportFlowRelease/build.log`에 남습니다.
+
+설치할 iPhone의 잠금을 풀고 USB로 Mac에 연결한 뒤 아래 명령을 실행합니다. 최신 릴리스를 내려받아 Mac에 있는 개발 프로필로 서명하고 같은 iPhone에 설치합니다. 개발 프로필이 만료되면 Xcode에서 해당 iPhone을 선택해 한 번 실행한 뒤 다시 시도합니다. 특정 릴리스를 설치할 때는 스크립트 뒤에 `ios-<커밋>` 태그를 붙입니다.
+
+```bash
+bash Checks/install_ios_release.sh
+```
+
 ## 화면과 아트
 
 - **Enter the Airfield**로 입장합니다. 지도 위 도착·출발 머리글을 탭해 목록을 펼치거나 접을 수 있습니다. 지도에서 항공기, 게이트 또는 유도로를 탭하면 필요한 세부 조작만 나타납니다.
