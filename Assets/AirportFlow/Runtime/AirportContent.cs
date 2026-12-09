@@ -1,0 +1,160 @@
+using System;
+
+namespace AirportFlow
+{
+    public enum AirportSite { Flat, Island, Mountain, City, Snow, Desert }
+    public enum AirportStage { Local, Regional, International, Hub }
+    public enum AirportEvent { None, Rain, Fog, Inspection, PriorityArrival, DemandSurge, ServiceDelay }
+
+    internal static class AirportContent
+    {
+        internal const float WarningSeconds = 28f, FirstEventAt = 145f, EventInterval = 105f;
+        internal const float RainSeparation = .6f, FogSeparation = 1f, ServiceDelayFactor = 1.25f, InspectionSeconds = 5f;
+        internal static readonly int[] FlightTargets = { 0, 3, 13, 27 };
+        internal static readonly int[] GateTargets = { 2, 2, 3, 4 };
+        internal static readonly float[] RatingTargets = { 0, 72, 76, 79 };
+        internal static readonly float[] Intervals = { 30, 23, 18, 12.5f };
+        internal static readonly float[] MediumRates = { 0, .24f, .38f, .48f };
+
+        internal static string SiteHint(AirportSite site) => site switch
+        {
+            AirportSite.Island => "Narrow shoreline. Keep the central apron connected.",
+            AirportSite.Mountain => "Rock blocks the southern center. Leave room around the ridge.",
+            AirportSite.City => "A shallow apron puts extra pressure on junctions.",
+            AirportSite.Snow => "Longer weather windows. Protect runway throughput.",
+            AirportSite.Desert => "South stands add taxi distance. Plan early clearances.",
+            _ => "Open ground for parallel taxiways and spare stands."
+        };
+
+        internal static bool SiteAllows(AirportSite site, int x, int y)
+        {
+            switch (site)
+            {
+                case AirportSite.Island: return y >= 7 || (x >= 8 && x <= 17 && y >= 4);
+                case AirportSite.Mountain: return !(x >= 12 && x <= 14 && y <= 5);
+                case AirportSite.City: return x >= 5 && x <= 20 && y >= 5 && (y < 9 || x == 5 || x == 20);
+                case AirportSite.Snow: return y >= 4 || (x >= 8 && x <= 17);
+                case AirportSite.Desert: return x >= 4 && x <= 21;
+                default: return true;
+            }
+        }
+    }
+
+    public sealed partial class AirportModel
+    {
+        public AirportStage Growth => Data.stage;
+        public string SiteDescription => AirportContent.SiteHint(Data.site);
+
+        public bool BuildableTerrain(int node) => InBuildZone(node) &&
+            AirportContent.SiteAllows(Data.site, X(node), Y(node));
+
+        private bool SiteConnection(int node) => BuildableTerrain(node) || node == Entry || node == Exit;
+
+        private void UpdateGrowth()
+        {
+            int next = (int)Data.stage + 1;
+            if (next >= AirportContent.FlightTargets.Length ||
+                Data.flightsHandled < AirportContent.FlightTargets[next] ||
+                Data.rating < AirportContent.RatingTargets[next] ||
+                Data.gates.Count < AirportContent.GateTargets[next]) return;
+            int reachable = 0;
+            foreach (var gate in Data.gates) if (GateConnected(gate)) reachable++;
+            if (reachable < AirportContent.GateTargets[next]) return;
+            Data.stage = (AirportStage)next;
+            Emit("Airport graduated to " + Data.stage + ".");
+            Cue?.Invoke(AirportCue.Expansion);
+        }
+
+        public bool EventActive => Data.airportEvent != AirportEvent.None && Data.eventApplied;
+        public string EventAdvisory
+        {
+            get
+            {
+                if (Data.airportEvent == AirportEvent.None) return "";
+                string title = Data.airportEvent switch
+                {
+                    AirportEvent.ServiceDelay => "SERVICE DELAY",
+                    AirportEvent.PriorityArrival => "PRIORITY ARRIVAL",
+                    AirportEvent.DemandSurge => "DEMAND SURGE",
+                    AirportEvent.Inspection => "RUNWAY INSPECTION",
+                    _ => Data.airportEvent.ToString().ToUpperInvariant()
+                };
+                return title + (EventActive ? " · ACTIVE" :
+                    " · " + Math.Max(0, (int)Math.Ceiling(Data.eventAt - Data.time)) + "s");
+            }
+        }
+
+        private float EventTimeInEffect(AirportEvent incident)
+        {
+            if (incident == AirportEvent.Inspection) return AirportContent.InspectionSeconds;
+            if (incident == AirportEvent.PriorityArrival || incident == AirportEvent.DemandSurge) return 2f;
+            return Data.site == AirportSite.Snow && (incident == AirportEvent.Rain || incident == AirportEvent.Fog) ? 36f : 22f;
+        }
+
+        private bool EventIsSafe(AirportEvent incident)
+        {
+            if (Data.rating < 60) return false;
+            int unserved = 0;
+            foreach (var flight in Data.flights)
+            {
+                if (flight.InAir) unserved++;
+                if (flight.InAir && flight.fuel < 24f) return false;
+            }
+            if (incident == AirportEvent.Inspection) return !RunwayOccupied && unserved <= 1;
+            if (incident == AirportEvent.DemandSurge || incident == AirportEvent.PriorityArrival)
+            {
+                if (unserved >= HoldingCapacity - 1) return false;
+                foreach (var gate in Data.gates) if (gate.owner == 0 && GateConnected(gate)) return true;
+                return false;
+            }
+            return unserved < HoldingCapacity;
+        }
+
+        private void AdvanceEvents()
+        {
+            if (Data.airportEvent != AirportEvent.None && Data.eventApplied)
+            {
+                if (Data.time < Data.eventAt + EventTimeInEffect(Data.airportEvent)) return;
+                Data.airportEvent = AirportEvent.None;
+                Data.eventApplied = false;
+                Data.nextEventAt = Data.time + AirportContent.EventInterval;
+            }
+            if (Data.airportEvent == AirportEvent.None)
+            {
+                if (Data.stage == AirportStage.Local || Data.time < AirportContent.FirstEventAt ||
+                    Data.time < Data.nextEventAt || Data.rating < 70) return;
+                Data.airportEvent = (AirportEvent)(1 + Data.eventIndex % 6);
+                Data.eventIndex++;
+                Data.eventAt = Data.time + AirportContent.WarningSeconds;
+                Emit(EventAdvisory);
+                return;
+            }
+            if (Data.time < Data.eventAt) return;
+            if (!EventIsSafe(Data.airportEvent))
+            {
+                Emit("Advisory cancelled: traffic needs the capacity.");
+                Data.airportEvent = AirportEvent.None;
+                Data.nextEventAt = Data.time + AirportContent.EventInterval;
+                return;
+            }
+            Data.eventApplied = true;
+            if (Data.airportEvent == AirportEvent.DemandSurge)
+            {
+                Data.waveRemaining = Math.Max(Data.waveRemaining, 2);
+                Data.nextSpawn = Math.Min(Data.nextSpawn, Data.time);
+            }
+            if (Data.airportEvent == AirportEvent.PriorityArrival)
+                Spawn(false).priorityRequest = true;
+            Emit(EventAdvisory);
+        }
+
+        private bool InspectionActive => EventActive && Data.airportEvent == AirportEvent.Inspection;
+        private float WeatherSpacing => !EventActive ? 0f :
+            Data.airportEvent == AirportEvent.Rain ? AirportContent.RainSeparation :
+            Data.airportEvent == AirportEvent.Fog ? AirportContent.FogSeparation : 0f;
+        private float NewServiceDuration(Flight flight) => flight.Service * Data.serviceFactor *
+            (EventActive && Data.airportEvent == AirportEvent.ServiceDelay ? AirportContent.ServiceDelayFactor : 1f);
+
+        public float ServiceDuration(Flight flight) => flight.serviceDuration > 0 ? flight.serviceDuration : flight.Service * Data.serviceFactor;
+    }
+}

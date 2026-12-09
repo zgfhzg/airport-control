@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/AirportFlow/Runtime/AirportModel.cs" Link="AirportModel.cs" />
+    <Compile Include="../Assets/AirportFlow/Runtime/AirportBalance.cs" Link="AirportBalance.cs" />
+    <Compile Include="../Assets/AirportFlow/Runtime/AirportOperations.cs" Link="AirportOperations.cs" />
+    <Compile Include="../Assets/AirportFlow/Runtime/AirportTraffic.cs" Link="AirportTraffic.cs" />
+    <Compile Include="../Assets/AirportFlow/Runtime/AirportAudioPolicy.cs" Link="AirportAudioPolicy.cs" />
+    <Compile Include="../Assets/AirportFlow/Runtime/AirportPerformance.cs" Link="AirportPerformance.cs" />
+    <Compile Include="../Assets/AirportFlow/Runtime/AirportContent.cs" Link="AirportContent.cs" />
+    <Compile Include="../Assets/AirportFlow/Runtime/IphoneSessionSupport.cs" Link="IphoneSessionSupport.cs" />
+  </ItemGroup>
+</Project>

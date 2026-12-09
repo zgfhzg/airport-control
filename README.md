@@ -1,0 +1,219 @@
+# AIRPORT FLOW · Unity iOS
+
+**Keep the airport moving.** iPhone을 첫 대상으로 하는 가로형 오프라인 공항 관제 게임입니다. Unity 6.3 LTS, Universal 2D, C#, Input System, uGUI로 구성했습니다. Unity 프로젝트는 이 문서와 Assets, Packages, ProjectSettings가 있는 **AirportFlowUnity** 폴더입니다.
+
+## Mac에서 열고 플레이하기
+
+1. Unity Hub에서 **6000.3.30f1 (Unity 6.3 LTS)**과 같은 버전의 **iOS Build Support**를 설치합니다. 이 조합으로 Xcode 27.2에서 빌드하고 iOS 27.2.1 실기기에서 게임 시작 화면을 확인했습니다.
+2. Unity Hub에서 **Add project from disk**로 AirportFlowUnity를 엽니다. 최초 패키지 가져오기에는 인터넷 연결이 필요합니다. 설치된 앱의 플레이는 오프라인입니다.
+3. 가져오기 후 자동으로 설정된 **Operations** 씬을 엽니다. 씬이 열리지 않았으면 **Tools → Airport Flow → Setup Game**을 실행합니다. Unity가 Input System 적용을 위해 재시작을 요청하면 재시작합니다.
+4. Game View를 가로 비율로 선택하고 **Play**를 누릅니다. 도착 항공편을 선택한 뒤 빈 게이트를 탭하면 첫 세션의 시계가 시작됩니다.
+
+Setup Game은 Universal 2D Renderer와 URP Asset, 직교 카메라, uGUI Canvas, Input System EventSystem, 공항 미리보기, 소형기·중형기·활주로·게이트·유도로 Prefab을 구성합니다. 생성된 씬을 빌드 목록 첫 순서에 등록합니다. 다시 실행하면 구성된 씬과 Prefab을 사용합니다.
+
+## GitHub 변경 사항 받기
+
+GitHub의 `main`에 올라온 변경 사항은 이 프로젝트 폴더에서 `git pull --ff-only`로 받습니다. iPhone에서 업데이트를 확인하려면 아래 iOS 절차대로 새 Xcode 프로젝트를 내보낸 뒤, 연결한 iPhone을 선택하고 **Product → Run**을 실행합니다.
+
+## 화면과 아트
+
+- **Enter the Airfield**로 입장합니다. 지도 위 도착·출발 머리글을 탭해 목록을 펼치거나 접을 수 있습니다. 지도에서 항공기, 게이트 또는 유도로를 탭하면 필요한 세부 조작만 나타납니다.
+- 일시정지 화면에서 **Plan While Paused**를 고르면 시계를 멈춘 채 시설을 설계할 수 있습니다. 화면의 재생 아이콘으로 다시 진행합니다.
+- 소형기와 중형기의 실루엣, 비행 고도에 따른 그림자, 지상 서비스와 연료 원형 표시, 게이트 푸시백, 새 시설과 완료 알림은 게임 상태를 읽어 표시합니다. 대형기는 국제 단계에서 대형 게이트를 설치한 뒤 운항할 수 있습니다.
+- 원본 이미지는 `Checks/make_art.py`로 다시 생성할 수 있습니다. UI에 포함한 Open Sans의 라이선스와 저작권 고지는 `Assets/AirportFlow/Resources/AirportFlow/Typography/`에 있습니다. 기존 씬에서 에디터 미리보기를 새 디자인으로 다시 만들려면 **Tools → Airport Flow → Setup Game**을 실행하세요.
+
+## 조작
+
+| 조작 | 동작 |
+| --- | --- |
+| 지도나 도착 목록에서 항공편 탭 | 항공편 선택 |
+| 빈 게이트 탭 또는 도착 항공기를 게이트까지 끌기 | 호환 게이트 배정과 착륙 허가 |
+| 출발 목록에서 준비 항공편 선택 → CLEAR TAKEOFF | 이륙 허가 |
+| TAXIWAY 도구로 격자 사이 드래그 → Confirm | 연결 조건과 예산에 맞는 유도로 설치 |
+| ADD GATE 도구로 연결된 끝점 탭 → Confirm | 게이트 설치. 도구막대에서 소형/중형 전환 |
+| INSPECT에서 유도로 탭 | 양방향, 일방통행 방향, 철거 설정 |
+| REMOVE에서 유도로 탭 → Confirm | 점유·예약 중인 구간은 거부. 앞으로 쓰일 경로라면 측면 우회로가 확보될 때 변경 |
+| 핀치, 빈 곳 드래그, 지도 버튼 | 확대, 이동, 최초 지도 위치 복귀 |
+| PLAY / PAUSE, 배속 버튼 | 일시정지와 1·2·3배속 전환 |
+| MENU → CONTROL POLICIES | 자동 관제 전환, 활주로 우선순위, 게이트 배정 정책 |
+| MENU → TRAFFIC MEASUREMENTS | 시설 변경 전후 60초 구간의 처리량과 대기 비교 |
+| MENU | 햅틱과 새 세션 |
+
+배정 전에 양쪽 운항 경로를 검사합니다. 착륙 전 소형기는 활주로 뒤 첫 구간과 교차로를, 중형기는 추가 구간과 교차로까지 확보합니다. 항공기가 첫 이탈 구간을 빠져나갈 때까지 활주로를 점유하며 재사용 간격도 별도로 확인합니다. 유도로에서는 목적 노드와 구간을 동시에 확보합니다. 중형기는 정지한 선행기 주변에 더 큰 간격을 둡니다. 게이트는 출발기가 첫 유도로 구간을 완전히 빠져나간 뒤 해제됩니다.
+
+그래프 경로 탐색은 A*를 사용합니다. 이동 거리, 방향 제한, 구간과 교차로 점유, 예상 대기, 혼잡을 고려합니다. 평상시에는 선정된 경로를 재사용하고, 막힌 경우 일정 간격과 시설 변경에 맞춰 다시 탐색합니다. 교착 구간은 빨간색으로 표시되며 대기 중인 두 항공편을 상태 줄에서 확인할 수 있습니다. 항공기가 진입했거나 확보한 구간의 철거는 거부합니다. 앞으로 사용할 경로는 안전한 대체 경로를 확인한 뒤 시설과 경로를 함께 변경합니다. 매 5편을 처리하면 확장 보상 하나를 선택합니다.
+
+### 관제에서 설계로 전환
+
+- 첫 항공편은 직접 배정하고 이륙을 허가합니다. 이후 **MENU → CONTROL POLICIES → AUTO DISPATCH**에서 자동 관제를 켜거나 끌 수 있습니다. 자동 관제 중에도 개별 항공편을 수동으로 배정할 수 있습니다.
+- **PROTECT MEDIUM**은 마지막 중형 게이트를 보호합니다. 중형기가 접근하지 않고 소형기의 남은 시간이 짧으면 보호를 완화합니다. **QUICK TURNAROUND**는 양방향 이동 거리와 구간 혼잡을 고려해 예상 이동 비용이 가장 낮은 게이트를 고릅니다.
+- 활주로 정책은 균형·착륙·이륙·긴급편 우선입니다. 누적 대기와 남은 체공 시간이 기본 정책에 가산되므로 우선순위 때문에 한 항공편을 무기한 미루지 않습니다.
+- 지도 상단의 **HOLD / RWY QUEUE / TAXI**로 대기 슬롯과 병목 위치를 확인합니다. **WAVE**가 나타나면 여러 항공편이 짧은 간격으로 접근합니다. 공중 대기 슬롯이 차면 후속 항공기는 바깥에서 기다립니다.
+- 매 5편의 처리 보상에서 현재 제공되는 선택지 중 하나를 고릅니다. 게이트 건설권, 유도로 자원, 서비스 단축, 공중 대기 슬롯, 활주로 점유 해제 후의 간격 단축이 번갈아 등장합니다. 기본 건설비는 유도로 1구간 1자원, 소형 게이트 8자원, 중형 게이트 12자원입니다.
+- 대기열이 짧게 생겼을 때는 시간을 두고 회복할 수 있습니다. 교통 문제가 지속되면 운영 평가가 감소하며, 종료 화면은 누적 손실이 가장 컸던 병목과 개선 방향을 표시합니다.
+
+### 시설 변경 전후 측정
+
+1. **Menu → Traffic Measurements → Measure Baseline**에서 현재 배치로 게임 시간 60초를 기록합니다.
+2. 우회로나 일방통행을 설치한 뒤 **Measure After Changes**로 같은 길이의 두 번째 구간을 기록합니다.
+3. **Before / After**에서 처리 편수, 완료 유도로 구간, 항공기별 대기의 합계, 활주로 실점유율, 경로 탐색 호출 수를 비교합니다. 일시정지와 팝업 시간은 표본에 포함되지 않습니다. 게임을 재시작하거나 다시 불러오면 표본은 초기화됩니다. 연속 플레이의 두 구간은 유입 수요가 다를 수 있으므로 도착 파동도 함께 확인하세요.
+
+진행 상황은 주기적으로, 주요 조작 직후, 앱이 백그라운드로 갈 때 로컬에 저장합니다. 돌아오면 일시정지 상태에서 재개합니다. 햅틱은 기본값이 꺼짐이며 iPhone 플레이어에서 Apple의 선택 피드백을 사용합니다.
+
+## 무한 모드 콘텐츠 확장
+
+**Menu → New Game → Change Airport**에서 부지를 바꿀 수 있습니다. 기존 진행을 유지하려면 **Cancel**을 누르세요.
+
+| 부지 | 운영 차이 |
+| --- | --- |
+| 평지 | 넓은 연결 구역에서 병렬 유도로를 설계할 수 있습니다. |
+| 섬 | 남쪽 게이트 부지가 해안 때문에 좁아 중앙 에이프런에 동선이 모입니다. |
+| 산악 | 남쪽 중앙의 능선을 피해 양쪽으로 우회해야 합니다. |
+| 도심 | 주기장 깊이가 짧고 일부 구역에서 평행 유도로를 놓을 수 없습니다. |
+| 설원 | 남쪽 부지가 제한되고 비·안개 대응 시간이 길어집니다. |
+| 사막 | 처음 두 게이트가 더 남쪽에 있어 초기 지상 이동이 길어집니다. |
+
+현재 부지는 같은 지도 아트를 사용합니다. 건설 모드의 붉은 격자점으로 설치 불가 지역을 확인할 수 있습니다.
+
+| 성장 단계 | 승급 기준 | 운영 변화 |
+| --- | --- | --- |
+| 지방 | 시작 | 기본 활주로·게이트 2개, 소형기 |
+| 지역 | 3편, 평가 72, 연결 게이트 2개 | 중형기와 돌발 상황 시작 |
+| 국제 | 13편, 평가 76, 연결 게이트 3개 | 대형 게이트와 대형기 선택 운항 |
+| 허브 | 27편, 평가 79, 연결 게이트 4개 | 더 높은 수요와 복합 병목 |
+
+대형 게이트는 건설 자원 18이 필요합니다. 사용 가능한 대형 게이트가 있을 때만 대형기 수요가 들어오며, 대형기는 전용 규격의 게이트를 사용합니다. 기존 단일 활주로 운영을 유지합니다.
+
+폭우, 안개, 활주로 점검, 우선 착륙 요청, 수요 급증, 지상 서비스 지연은 **게임 시간 28초 전에 예고**합니다. 긴급한 대기 항공편이 있거나 운영 여유가 부족하면 이벤트가 취소됩니다. 점검은 활주로가 비어 있을 때만 시작합니다. 서비스 지연은 이벤트 중 새로 시작한 서비스에 적용됩니다.
+
+밸런스는 `AirportContent.cs`에서 부지·승급·수요·이벤트를, `AirportBalance.cs`에서 건설비·서비스·보상·평가를 조정합니다. 복수 활주로와 퍼즐·일일 도전·샌드박스·힐링 모드는 후속 단계에 남겨두었습니다.
+
+## iPhone 터치와 복구
+
+- 유도로를 격자에 맞춰 끌면 손가락 위쪽에 예상 비용이 표시됩니다. 손을 뗀 후 **Confirm**을 눌러야 자원이 차감됩니다. 게이트 설치와 유도로 철거도 같은 확인 단계를 거치며, 확정 시 비용과 점유 상태를 다시 검사합니다.
+- 항공기·게이트·유도로 탭과 빈 지도 드래그를 구분합니다. UI에서 시작한 손가락은 지도 핀치에 참여하지 않습니다. 회전이나 앱 중단 시 진행 중인 조작과 건설 초안을 취소합니다.
+- **Fit**은 Safe Area 안에 공항을 맞추고, 선택한 항공편이 있다면 **Locate**로 현재 위치를 찾습니다. 핀치 확대는 1–3배이며, 확대 중에도 대기와 혼잡 수치를 표시합니다.
+- 햅틱은 **Menu → Haptics**에서 켤 수 있습니다. iOS에서만 배정, 건설, 잘못된 배정, 긴급 항공편, 보상, 기존 최고 기록 갱신에 짧게 반응합니다.
+- 실행 중 5초 간격, 주요 조작 직후, 중단·종료 시 최근 진행을 기록합니다. 최신 파일이 손상되면 직전 정상 저장으로 복구하고 이전 버전의 PlayerPrefs 저장도 읽습니다. 앱으로 돌아오면 일시정지 상태에서 재생을 기다립니다. 강제 종료는 종료 직전 콜백을 보장하지 않으므로 마지막으로 성공한 저장 시점부터 복구합니다.
+
+### iPhone 실기기 체크리스트
+
+| 기기 또는 상황 | 확인 동작 | 통과 기준 |
+| --- | --- | --- |
+| 작은 iPhone SE급, 노치 모델, Dynamic Island 모델 | 각 기기에서 양쪽 가로 방향으로 교대 | 상·하단 버튼과 지도 라벨이 홈 인디케이터, 노치, Dynamic Island를 피하고 텍스트가 잘리지 않음 |
+| 가로 방향 전환 | 드래그 도중 반대 방향으로 돌리기 | 제스처와 건설 초안이 취소되고 지도와 버튼이 새 Safe Area에 맞춰짐 |
+| 탭과 드래그 | 항공기 선택, 게이트 배정, 시설 상세 열기, 빈 영역만 끌기 | 탭 대상이 일관되며 지도 이동이 배정을 실행하지 않음 |
+| 두 손가락, UI에서 시작한 터치 | 지도에서 핀치, UI에서 시작해 지도 쪽으로 이동, 한 손가락만 먼저 떼기 | 지도 핀치만 작동하며 탭·건설·철거가 함께 실행되지 않음 |
+| 건설·철거 | 비용을 확인하고 손을 뗀 뒤 취소, 확정, 빠른 연속 탭 | 손을 떼거나 취소한 시점에는 자원이 바뀌지 않고, 확정한 유효 조작만 한 번 적용됨 |
+| 확대와 지도 끝 | 1–3배로 오가고, 확대 후 모서리로 끌기, Fit·Locate 사용 | 카메라가 부드럽게 움직이며 공항 범위 안에서 멈춤. 확대 상태에도 혼잡 수치가 보임 |
+| 햅틱 켜기·끄기 | 배정, 건설, 실패, 긴급, 보상, 기록 갱신 실행 | 설정이 꺼져 있을 때 진동이 없고 켜면 지원되는 기기에서 짧게 반응함 |
+| 전화·제어 센터·앱 전환 | 운항·드래그 중 각각 인터럽트하고 복귀 | 시계와 항공기가 멈추고 초안이 취소됨. 재생 후 경과가 정상 속도로 한 번만 진행됨 |
+| 강제 종료 후 재실행 | 유도로 확정 직후 및 항공기 이동 중 앱 종료 | 마지막 정상 저장에서 자원·배치·항공기 예약이 복구되며, 재생을 누를 때까지 시계가 정지함 |
+
+## 사운드와 iPhone 확인
+
+- **Menu → Sound & Haptics**에서 음악, 환경음, 효과음, 햅틱을 각각 설정합니다. 선택은 앱 재실행 후에도 유지됩니다. 끈 음악·환경음 채널은 재생을 중단합니다.
+- 배경 음악은 58.88초의 미니멀 피아노·신스 바탕과 같은 길이의 긴장음으로 구성됩니다. 두 음악 레이어는 같은 DSP 시점에 시작합니다. 항공기 대기, 혼잡 구간, 교착이 늘어나면 긴장음이 서서히 커지고, 안정되면 잦아듭니다. 바람과 먼 엔진 소리는 별도 환경음입니다.
+- 접근, 착륙 허가, 게이트 배정, 착륙 완료, 서비스 완료, 이륙 완료, 유도로 건설, 확장, 보상, 혼잡, 최고 기록과 혼잡 해소 효과음을 포함합니다. 효과음은 최대 4개가 동시 재생되며, 실제 시간 기준 최소 0.16초 간격과 종류별 재생 제한을 적용합니다.
+- 모든 음원은 `Checks/make_audio.py`에서 파형과 시드 노이즈를 합성한 원본입니다. NumPy와 FFmpeg의 Vorbis 인코더로 다시 생성할 수 있습니다. 외부 음원이나 별도 라이선스가 필요한 샘플은 들어 있지 않습니다.
+- 앱이 백그라운드로 가거나 iOS가 시스템 오디오 인터럽트를 통지하면 루프 재생을 멈추고 대기 중인 효과음을 지웁니다. 자동 재개 권한이 없는 경우 재생 버튼이나 오디오 설정 조작 후 오디오 세션을 다시 활성화합니다. 시뮬레이션은 재생 버튼을 기다립니다.
+
+실기기에서는 **전화·Siri 호출 중 음악과 효과음이 멈추고 복귀 후 중복 재생되지 않는지**, **스피커↔Bluetooth 전환 후 두 음악 레이어가 맞물리는지**, **음소거 선택이 강제 종료 후 유지되는지**, **3배속에서 알림이 과하지 않은지** 확인하세요. 무음 모드와 기타 앱 오디오 혼합 동작은 Unity iOS 플레이어의 오디오 세션 설정과 함께 확인합니다.
+
+## 성능과 품질 확인
+
+**Menu → Control Policies → Frame Rate**에서 60FPS 목표와 30FPS 절전 옵션을 선택합니다. 성능 검증, 기기별 체크리스트, Unity Profiler 연결과 측정 절차는 [PERFORMANCE.md](PERFORMANCE.md)에 있습니다.
+
+## iOS 출시 준비
+
+### Apple Developer 등록 전에 할 수 있는 작업
+
+1. Mac의 Unity Hub에서 **6000.3.30f1 (Unity 6.3 LTS)** 및 같은 버전의 **iOS Build Support**를 설치하고 AirportFlowUnity를 엽니다. iOS 27 SDK로 빌드할 때는 Unity가 `UIScene` 시작 코드를 내보내는 버전을 사용합니다.
+2. Xcode를 설치하고 한 번 실행하여 초기 구성 요소를 설치합니다. **Settings → Locations → Command Line Tools**에서 사용할 Xcode를 고릅니다. 터미널에서 `xcode-select -p`, `xcodebuild -version`, `xcrun --sdk iphoneos --show-sdk-version`으로 실제 선택된 도구를 확인합니다.
+3. Unity의 **Tools → Airport Flow → iOS Settings**에서 홈 화면 이름(기본 **Airport Flow**, 가칭), 자신이 관리하는 역도메인 Bundle Identifier, 버전(기본 **1.0.0**)과 빌드 번호(기본 **1**)를 설정합니다. 예제 `com.airportflow.mobile`은 내보내기에서 거부됩니다. 새 업로드마다 빌드 번호를 올리세요. 출시 전 App Store Connect에서 이름 사용 가능 여부를 확인하고, 출시할 지역에서 상표도 별도로 검색합니다.
+4. **Tools → Airport Flow → Prepare iPhone Build Profile**을 실행합니다. 이 메뉴는 **iPhone Device** 프로필을 준비하고 **Operations**가 첫 씬이 되도록 초기 구성합니다. **File → Build Profiles**에서 **iPhone Device → Switch Profile**을 선택하고 Scene List의 첫 활성 씬이 **Operations**인지 확인합니다. Unity 패치에서 자동 생성 API가 바뀌면 **Add Build Profile → iOS**로 직접 추가하고, **Operations**를 첫 씬으로 등록하고 프로젝트 Player Settings를 상속합니다.
+5. **Project Settings → Player → iOS**에서 **iPhone Only**, **Device SDK**, **IL2CPP**, **ARM64**, **Metal**, **Landscape Left / Right**, **Full Screen**과 배포 대상 **iOS 15.0**을 확인합니다. iOS 15.0은 프로젝트의 기기 실행 하한이며 사용한 Unity 패치와 실기기에서 확인합니다. 제출용 SDK 요건은 별개입니다.
+6. **Tools → Airport Flow → Export iOS Xcode Project**를 실행합니다. iOS 플랫폼 또는 프로필이 전환되면 가져오기가 끝난 뒤 같은 메뉴를 다시 실행합니다. 기본 출력은 **Builds/iOS**이고 비어 있지 않은 폴더는 덮어쓰지 않습니다. `AIRPORT_FLOW_IOS_OUTPUT`으로 다른 경로를 지정할 수 있습니다.
+7. 출력된 폴더에 `.xcworkspace`가 있으면 그것을 열고, 없으면 **Unity-iPhone.xcodeproj**를 엽니다. Apple Developer Program에 등록하기 전에는 여기까지 준비할 수 있습니다. 아래 서명 및 배포 절차는 사용할 계정과 팀이 준비된 뒤 진행합니다.
+
+### Apple SDK 제출 요건
+
+Cloud에서 Apple 제출 요건 및 Unity iOS 호환성 페이지의 HTTPS 연결이 정책상 HTTP 403으로 응답했습니다. 현재 제출 최소 Xcode/SDK 버전과 해당 Unity 패치 조합은 이 작업에서 확정하지 않았습니다. Mac에서 출시 직전에 Apple의 제출 시작일과 최소 SDK를 확인하고, Apple의 Xcode 표에서 해당 SDK를 포함하는 Xcode를 고른 뒤, Unity 매뉴얼과 사용 패치의 iOS 수정 사항을 확인하세요. Xcode 내보내기는 선택된 iPhoneOS SDK가 있는지 검증하며, 공식 최소치를 확인한 뒤 `AIRPORT_FLOW_IOS_MIN_SDK`를 설정하면 그 값보다 낮은 SDK를 거부합니다. 아카이브도 아래 스크립트로 실제 빌드 SDK를 다시 확인하세요. [Apple 제출 요건](https://developer.apple.com/news/upcoming-requirements/) · [Apple Xcode 지원 표](https://developer.apple.com/support/xcode/) · [Unity 6.3 iOS 호환성](https://docs.unity3d.com/6000.3/Documentation/Manual/ios-requirements-and-compatibility.html) · [Unity 릴리스](https://unity.com/releases/editor/archive)
+
+계정 없이 사용할 수 있는 배치 내보내기 예시입니다. Unity의 iOS Settings에서 먼저 식별자와 버전을 저장하세요. 확인한 제출 SDK 하한을 적용할 때는 실행 전에 위 환경 변수를 설정하세요.
+
+```bash
+UNITY_EDITOR="/Applications/Unity/Hub/Editor/6000.3.30f1/Unity.app/Contents/MacOS/Unity"
+AIRPORT_FLOW_IOS_OUTPUT="$PWD/Builds/iOS-device" \
+"$UNITY_EDITOR" -batchmode -quit -buildTarget iOS -projectPath "$PWD" \
+  -executeMethod AirportFlow.Editor.AirportFlowSetup.ExportIos \
+  -logFile /tmp/airport-flow-ios.log
+```
+
+### 앱 아이콘과 시작 화면
+
+- [앱 아이콘 원본](Assets/AirportFlow/Art/AppIcon.png)은 1024×1024 RGB PNG입니다. 비행기 실루엣, 활주로 끝 표시와 중심선을 포함하며 바깥쪽은 iOS에서 마스킹합니다. 프로필 준비 시 빈 iOS 아이콘 슬롯을 채웁니다. 프로젝트에 직접 지정한 슬롯은 유지합니다. Unity **Player → iOS → Icon**과 내보낸 Xcode의 AppIcon 카탈로그에서 기본 아이콘과 1024×1024 원본을 확인하세요. [Apple 앱 아이콘 지침](https://developer.apple.com/design/human-interface-guidelines/app-icons)
+- [시작 화면 마크](Assets/AirportFlow/Art/LaunchMark.png)는 512×512 투명 PNG입니다. 프로필 준비 시 iPhone 가로 시작 화면을 **Image and Background (Constant Size)**로 설정합니다. Unity **Player → iOS → Splash Image**에서 배경색과 표시 크기를 조정할 수 있습니다. 가로 양방향 콜드 스타트에서 화면 잘림과 게임 첫 화면 전환을 확인하세요. [Apple 시작 화면 지침](https://developer.apple.com/design/human-interface-guidelines/launching)
+- 두 에셋은 `Checks/make_art.py`로 재생성합니다. 해당 스크립트는 다른 공항 아트도 재생성합니다.
+
+### 개인정보 및 권한 검토
+
+| 범위 | 현재 확인한 근거 | 제출 전 확인 |
+| --- | --- | --- |
+| 게임 C# 및 iOS 플러그인 | 진행과 최고 기록은 앱 저장 영역과 PlayerPrefs에 기록합니다. 네이티브 브리지는 오디오 인터럽트, 햅틱, 기기 열 상태를 처리합니다. 프로젝트 소스에서 계정, 광고, 위치, 연락처 기능이나 게임 네트워크 요청을 찾지 못했습니다. | 새 설치 후 비행기 모드로 시작·저장·복구를 시험하고 권한 프롬프트와 실제 네트워크 동작을 확인합니다. |
+| Unity 및 패키지 | 직접 의존성은 Input System 1.14.2, URP 17.3.0, uGUI 2.0.0 및 Unity 기본 Audio·ImageConversion·JSONSerialize·UI 모듈입니다. 선언에 Analytics, Ads, Authentication SDK가 없습니다. | 최초 가져오기가 끝나면 Package Manager와 생성된 `Packages/packages-lock.json`으로 전이 의존성을 기록합니다. 아카이브의 UnityFramework, 포함된 프레임워크·SDK, 매니페스트, 서명 요구와 실제 데이터 동작을 확인합니다. |
+| 앱 자체 Privacy Manifest | `Assets/AirportFlow/Editor/PrivacyInfo.xcprivacy`의 `CA92.1`은 앱의 PlayerPrefs 접근에 대한 UserDefaults 사유입니다. 내보내기에서 앱 타깃에 포함하며 기존 선언을 보존합니다. | Xcode Organizer에서 **Generate Privacy Report**를 실행해 앱 및 SDK 선언을 종합합니다. Unity 런타임이 호출하는 Required Reason API와 SDK의 실제 처리를 검토합니다. 빈 앱 매니페스트 배열만으로 App Store 개인정보 응답을 확정할 수 없습니다. |
+
+최종 빌드와 포함 SDK의 처리 내역을 근거로 App Store Connect의 **App Privacy** 응답을 작성하고 공개 개인정보 처리방침 URL을 준비하세요. 포함된 SDK가 Apple의 필수 매니페스트·SDK 서명 목록에 있는지도 확인합니다. 암호화 면제 값은 내보내기에서 강제로 삽입하지 않습니다. 최종 바이너리 및 포함 SDK를 검토한 뒤 App Store Connect에서 수출 규정 문항에 답하세요. [Apple 개인정보 공개](https://developer.apple.com/app-store/app-privacy-details/) · [Required Reason API](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) · [Apple SDK 요구 사항](https://developer.apple.com/support/third-party-SDK-requirements/) · [암호화 수출 규정](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/)
+
+### 계정 및 팀 준비 후 실기기·TestFlight
+
+1. Xcode **Settings → Accounts**에서 계정을 추가합니다. **Unity-iPhone → Signing & Capabilities**에서 **Automatically manage signing**과 **Team**을 선택하고 Bundle Identifier를 Unity와 일치시킵니다. 배포용 식별자는 등록한 App ID와 동일해야 합니다. 등록 전에도 Xcode에 **Personal Team**이 표시되고 계정·기기 조건을 충족하면 개발용 실기기 실행을 시도할 수 있습니다. TestFlight는 유효한 Apple Developer Program 팀이 필요합니다.
+2. iPhone을 연결하고 기기 신뢰 및 **Developer Mode**를 활성화합니다. Xcode에서 **Unity-iPhone** 스킴과 실제 iPhone을 고르고 **Product → Run**을 실행합니다. 앱 실행·종료·재시작, 저장 복구, 비행기 모드, 가로 화면 잘림, 터치·핀치, 전화·오디오 및 앱 전환, 장시간 프레임·메모리를 확인합니다. [실기기 및 성능 절차](PERFORMANCE.md)
+3. 팀에서 등록한 App ID와 같은 Bundle Identifier로 App Store Connect 앱 레코드를 생성합니다. 향후 업로드마다 Unity 빌드 번호를 올려 다시 내보냅니다. Xcode에서 기기 빌드 대상(예: **Any iOS Device (arm64)**)을 선택하고 **Product → Archive**로 Release 아카이브를 생성합니다.
+4. Organizer에서 아카이브의 개인정보 보고서와 서명 상태를 확인합니다. 아래 오프라인 검사도 실행합니다. `--minimum-sdk`는 공식 하한을 확인한 뒤 추가하세요.
+
+   ```bash
+   python3 Checks/check_ios_archive.py "/path/to/AirportFlow.xcarchive" \
+     --bundle-id YOUR_REGISTERED_BUNDLE_ID --version 1.0.0 --build 1
+   ```
+
+5. Organizer에서 **Validate App**을 실행한 후 **Distribute App → App Store Connect → Upload**를 선택합니다. App Store Connect의 **TestFlight**에서 처리가 끝나면 수출 규정 질문에 답하고, 내부 테스트 그룹에 빌드를 추가합니다. 외부 테스트는 필요한 테스트 정보와 Beta App Review를 완료한 뒤 진행합니다. App Store 제출은 TestFlight 검증 후 스크린샷, 연령 등급, 심사 연락처, 개인정보 응답을 갖춘 뒤 별도로 진행합니다. [Apple TestFlight 개요](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview)
+6. 암호, 인증서, 개인 키, 서명 프로필 및 App Store Connect API 키는 Xcode·Keychain과 팀의 보안 저장소에서 관리합니다. 프로젝트 또는 GitHub에 저장하지 않습니다.
+
+## 검증과 프로젝트 구조
+
+```bash
+dotnet run --project Checks -c Release
+"$UNITY_EDITOR" -batchmode -quit -projectPath "$PWD" \
+  -executeMethod AirportFlow.Editor.AirportFlowVerification.Verify \
+  -logFile /tmp/airport-flow-verify.log
+```
+
+| 경로 | 역할 |
+| --- | --- |
+| Assets/AirportFlow/Runtime/AirportModel.cs | Unity 독립 시뮬레이션, 상태 전환, 경로 탐색, 구간·교차로 예약 |
+| Assets/AirportFlow/Runtime/AirportOperations.cs | 자동 관제, 수요 파동, 병목 진단, 보상 |
+| Assets/AirportFlow/Runtime/AirportTraffic.cs | 상태 전환 규칙, 이탈 예약, 안전 간격, 60초 비교 표본 |
+| Assets/AirportFlow/Runtime/AirportBalance.cs | 도착 주기, 건설비, 수용량, 보상 효과 등 튜닝 값 |
+| Assets/AirportFlow/Runtime/AirportSession.cs | 고정 스텝, Input System, Safe Area, 앱 수명 주기, 로컬 저장 |
+| Assets/AirportFlow/Runtime/AirportMap.cs | SpriteRenderer 지도, 항공기 이동 렌더링, 오브젝트 풀 |
+| Assets/AirportFlow/Runtime/AirportHud.cs | uGUI 관제 화면과 대화상자 |
+| Assets/AirportFlow/Editor | Scene·Prefab·URP 자동 구성, iOS 내보내기, 배치 검증 |
+| Assets/AirportFlow/Plugins/iOS | 옵션 햅틱 브리지 |
+| Assets/AirportFlow/Resources/AirportFlow | 자체 제작 공항 및 항공기 이미지 |
+| Checks | .NET 8 시뮬레이션 검증 및 Pillow 아트 재생성 스크립트 |
+
+실행한 검증은 .NET 시뮬레이션입니다. 게이트·활주로의 배타적 점유, 착륙부터 이륙까지, 유도로 건설·철거 제한, 일방통행, 우회로 교착 해소, 보상, 운영 종료와 진행 중 스냅샷 복구를 확인했습니다. 세 시드에서 관제와 시설 확장을 자동으로 수행한 회귀 테스트는 게임 시간 약 14.0~16.0분, 45~53편 처리로 끝났습니다. 통제한 시나리오에서는 동일한 두 게이트와 수요로 60초 동안 측정했을 때 우회로 추가 전 0편, 추가 후 2편을 처리했고, 항공기 누적 대기가 120.1초에서 1.1초로 줄었습니다. 같은 항공기와 게이트를 사용한 긴 우회 경로는 직접 경로보다 유도로 이동이 약 14.4초 길었습니다. Cloud의 Linux 환경에 Unity Editor와 Xcode가 없어 Unity 컴파일·Play Mode, Xcode 내보내기·서명 및 iPhone 성능은 검증하지 못했습니다. UI는 영어이며 iPadOS와 Android 빌드 및 검증은 후속 범위입니다.
+
+### 안정화 후 로컬 확인 순서
+
+1. Unity Hub로 프로젝트를 연 뒤 콘솔에서 패키지 해석과 스크립트 컴파일을 확인합니다. 버전과 의존성은 이번 작업에서 변경하지 않았습니다.
+2. **Setup Game**을 두 번 실행해 Operations의 카메라, Canvas, EventSystem, 활주로 및 Prefab 참조가 중복되지 않는지 확인합니다. 배치 검증은 위 명령을 사용합니다.
+3. Play Mode에서 A1에 항공편을 배정하고 서비스 완료 뒤 이륙을 허가합니다. 출발한 항공기가 A1을 완전히 비우면 다음 항공편에 같은 게이트를 재배정합니다. 착륙을 예약한 뒤 유일한 출발 구간을 철거하려 하면 거부되어야 합니다.
+4. 보상 팝업이 뜨는 순간과 터치가 겹쳐도 건설이나 배정이 실행되지 않는지 확인합니다. iPhone에서는 핀치 중 한 손가락을 먼저 떼고, 손가락을 바꿔 잡고, 목록 항공편이 바뀌는 동안 탭을 놓는 경우도 확인합니다.
+5. 1·2·3배속에서 앱 전환 후 복귀하면 일시정지되며, 재생 버튼을 누르기 전까지 시계가 멈춰 있어야 합니다. 착륙 중과 택시 중 앱을 종료하고 다시 열어 진행 상태가 복구되는지 확인합니다.
+6. 종료 화면에서 **PLAY AGAIN**을 반복해 새 세션은 초기 공항과 점수로 시작하고 최고 기록은 유지되는지 확인합니다.
+7. **iPhone Device** 프로필의 첫 사용 씬이 Operations인지 확인하고 Xcode 프로젝트를 내보냅니다. 기기에서 양방향 가로 회전, Safe Area와 실제 탭·드래그·핀치 동작을 점검합니다.
+
+Cloud의 .NET 검증에는 정상 운항 외에 출발 경로 보호, 공유 게이트 해제·재배정, 중복 점수 방지, 연결이 끊긴 항공기의 복구, 잘못된 착륙 상태 저장 거부, 여러 새 세션, 자동 관제, 활주로와 게이트 정책 비교, 보상, 수요 파동이 포함됩니다. Unity API 수준의 컴파일, 프리팹의 실제 로드 및 터치 동작은 Mac에서 추가로 확인해야 합니다.

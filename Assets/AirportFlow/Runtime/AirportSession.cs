@@ -1,0 +1,970 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Unity.Profiling;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.EnhancedTouch;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+using FingerTouch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+
+namespace AirportFlow
+{
+    [DisallowMultipleComponent]
+    public sealed class AirportSession : MonoBehaviour
+    {
+        public Camera airportCamera;
+        public Canvas canvas;
+        public Transform fieldRoot;
+        public GameObject editorPreview;
+        public SpriteRenderer smallAircraft, mediumAircraft, runway, taxiway, gate;
+        internal AirportModel Model { get; private set; }
+        internal Tool Mode { get; private set; }
+        internal enum Tool { Inspect, Build, Gate, Remove }
+        internal int Selected { get; private set; }
+        internal int SelectedGate { get; private set; }
+        internal int SelectedEdge { get; private set; } = -1;
+        internal bool Paused { get; private set; } = true;
+        internal bool Haptics { get; private set; }
+        internal int Speed { get; private set; } = 1;
+        internal int Best { get; private set; }
+        internal bool Menu { get; private set; }
+        internal bool Welcome { get; private set; }
+        internal bool PauseMenu { get; private set; }
+        internal bool ControlMenu { get; private set; }
+        internal bool TrafficMenu { get; private set; }
+        internal bool AudioMenu { get; private set; }
+        internal bool Prefer30 { get; private set; }
+        internal int FrameTarget { get; private set; } = 60;
+        internal AirportSoundscape Sound { get; private set; }
+        internal TrafficComparison TrafficStudy { get; private set; } = new TrafficComparison();
+        internal bool ConfirmRestart { get; private set; }
+        internal bool MediumGate { get; private set; }
+        internal bool LargeGate { get; private set; }
+        internal AirportSite NextSite { get; private set; }
+        internal string SiteHint => AirportContent.SiteHint(NextSite);
+        internal bool CanAutoStart { get; private set; }
+        internal bool Modal => Welcome || PauseMenu || Menu || Model.Ended || Model.Data.reward;
+        internal float Zoom => fittedSize / airportCamera.orthographicSize;
+        internal bool HasDraft => draftTool.HasValue;
+        internal string DraftLabel => draftTool == Tool.Remove ? "Remove selected taxiway?" :
+            draftTool == Tool.Gate ? "Install gate · " + draftCost : "Connect taxiway · " + draftCost;
+
+        private static AirportSession activeSession;
+        private const string SaveKey = "airport-flow.session.v1";
+        private readonly List<RaycastResult> hits = new List<RaycastResult>(24);
+        private readonly List<int> plan = new List<int>(40);
+        private readonly TouchOwnership contacts = new TouchOwnership();
+        private readonly AppActivity activity = new AppActivity();
+        private readonly HashSet<int> urgentAlerts = new HashSet<int>();
+        private static readonly ProfilerMarker simulationMarker = new ProfilerMarker("AirportFlow.Simulation");
+        private static readonly ProfilerMarker hudMarker = new ProfilerMarker("AirportFlow.Hud");
+        private static readonly ProfilerMarker mapMarker = new ProfilerMarker("AirportFlow.Map");
+        private static readonly ProfilerMarker saveMarker = new ProfilerMarker("AirportFlow.SaveSnapshot");
+        private readonly FixedSimulationClock clock = new FixedSimulationClock();
+        private readonly ThermalFrameBudget frameBudget = new ThermalFrameBudget();
+        private CheckpointWriter checkpoint;
+        private float checkpointTime = -1, nextThermal;
+        private int persistedBest;
+        private bool bestPrefsDirty;
+        private Tool? draftTool;
+        private int draftStart, draftEnd, draftCost, recordThreshold;
+        private bool draftMedium, draftLarge, recordAlerted, systemAudioPaused;
+        private float targetSize;
+#if UNITY_IOS && !UNITY_EDITOR
+        private float nextHaptic;
+#endif
+        private Vector3 targetPosition;
+        private AirportHud hud;
+        private AirportMap map;
+        private EventSystem eventSystem;
+        private PointerEventData pointerData;
+        private float nextHud, nextSave, fittedSize;
+        private int previousWidth, previousHeight;
+        private Rect previousSafe;
+        private bool tracking, moved, pinch, touchOwned, canPan;
+        private int touchId = -1, pinchFirst, pinchSecond, startNode = -1, startFlight;
+        private Vector2 start, last, pinchCenter;
+        private float pinchDistance;
+
+        private void Awake()
+        {
+            if (activeSession && activeSession != this)
+            {
+                enabled = false;
+                return;
+            }
+            activeSession = this;
+            QualitySettings.vSyncCount = 0;
+            Prefer30 = PlayerPrefs.GetInt(SaveKey + ".30fps", 0) != 0;
+            ApplyFrameBudget();
+            if (editorPreview) editorPreview.SetActive(false);
+            EnsureScene();
+            Haptics = PlayerPrefs.GetInt(SaveKey + ".haptics", 0) == 1;
+            persistedBest = Best = PlayerPrefs.GetInt(SaveKey + ".best", 0);
+            var journal = new SessionJournal(System.IO.Path.Combine(Application.persistentDataPath, "AirportFlow"));
+            string snapshot = journal.Load(value => DecodeSave(value) != null);
+            checkpoint = new CheckpointWriter(journal, snapshot);
+            var previous = DecodeSave(snapshot) ?? DecodeSave(PlayerPrefs.GetString(SaveKey, "")) ??
+                DecodeSave(PlayerPrefs.GetString(SaveKey + ".backup", ""));
+            Model = previous == null ? NewModel() : new AirportModel(previous);
+            NextSite = Model.Data.site;
+            Best = Mathf.Max(Best, Model.Data.score);
+            recordThreshold = Best;
+            CanAutoStart = previous == null;
+            Welcome = !Model.Ended && !Model.Data.reward;
+            hud = new AirportHud(canvas, this);
+            map = new AirportMap(this, fieldRoot, hud.Markers);
+            map.WarmAircraftPool(4);
+            if (!FindFirstObjectByType<AudioListener>()) airportCamera.gameObject.AddComponent<AudioListener>();
+            Sound = gameObject.AddComponent<AirportSoundscape>();
+            Sound.MoodChanged += OnMoodChanged;
+            Model.Cue += OnCue;
+            Resize();
+            ResetCamera();
+            hud.Refresh();
+            map.Refresh();
+        }
+
+#if UNITY_EDITOR
+        public void AuthorPreview()
+        {
+            editorPreview = new GameObject("Editor Preview - Coastal");
+            editorPreview.tag = "EditorOnly";
+            var previewField = new GameObject("Initial Airport Layout").transform;
+            previewField.SetParent(editorPreview.transform, false);
+            var previewCanvas = new GameObject("Initial Operations HUD", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster)).GetComponent<Canvas>();
+            previewCanvas.transform.SetParent(editorPreview.transform, false);
+            SetupCanvas(previewCanvas);
+            var operations = new AirportHud(previewCanvas, this);
+            Model = new AirportModel(42);
+            operations.Refresh();
+            new AirportMap(this, previewField, operations.Markers, false).Refresh();
+            Model = null;
+        }
+#endif
+
+        private static AirportModel NewModel(AirportSite site = AirportSite.Flat) => new AirportModel(unchecked((int)DateTime.UtcNow.Ticks), site);
+
+        private void OnEnable()
+        {
+            EnhancedTouchSupport.Enable();
+            touchOwned = true;
+        }
+
+        private void OnDisable()
+        {
+            if (touchOwned) { EnhancedTouchSupport.Disable(); touchOwned = false; }
+        }
+
+        private void EnsureScene()
+        {
+            if (!airportCamera)
+            {
+                var rig = new GameObject("Airport Camera", typeof(Camera));
+                rig.tag = "MainCamera";
+                airportCamera = rig.GetComponent<Camera>();
+                airportCamera.orthographic = true;
+                airportCamera.clearFlags = CameraClearFlags.SolidColor;
+            }
+            airportCamera.backgroundColor = AirportHud.ColorOf("#f3f1e8");
+            if (!canvas)
+            {
+                var ui = new GameObject("Operations Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+                canvas = ui.GetComponent<Canvas>();
+            }
+            SetupCanvas(canvas);
+            eventSystem = FindFirstObjectByType<EventSystem>();
+            if (!eventSystem) eventSystem = new GameObject("Input System", typeof(EventSystem)).GetComponent<EventSystem>();
+            var legacy = eventSystem.GetComponent<StandaloneInputModule>();
+            if (legacy) legacy.enabled = false;
+            var module = eventSystem.GetComponent<InputSystemUIInputModule>();
+            if (!module) module = eventSystem.gameObject.AddComponent<InputSystemUIInputModule>();
+            if (!module.actionsAsset) module.AssignDefaultActions();
+            pointerData = new PointerEventData(eventSystem);
+            if (!fieldRoot) fieldRoot = new GameObject("Airfield").transform;
+        }
+
+        public static void SetupCanvas(Canvas canvas)
+        {
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = canvas.GetComponent<CanvasScaler>();
+            if (!scaler) scaler = canvas.gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1600, 900);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 1;
+            if (!canvas.GetComponent<GraphicRaycaster>()) canvas.gameObject.AddComponent<GraphicRaycaster>();
+        }
+
+        private void Update()
+        {
+            if (Screen.width != previousWidth || Screen.height != previousHeight || Screen.safeArea != previousSafe) Resize();
+            if (!activity.Active) return;
+            if (Sound.SystemInterrupted)
+            {
+                if (!systemAudioPaused) Suspend();
+                systemAudioPaused = true;
+                return;
+            }
+            systemAudioPaused = false;
+            if (Time.unscaledTime >= nextThermal)
+            {
+                nextThermal = Time.unscaledTime + 2f;
+                ApplyFrameBudget();
+            }
+            ReadInput();
+            AnimateCamera();
+            if (!Paused && !Modal)
+            {
+                clock.BeginFrame(Time.unscaledDeltaTime, Speed);
+                while (clock.TryConsumeTick())
+                {
+                    int completed = Model.Data.flightsHandled;
+                    int score = Model.Data.score;
+                    using (simulationMarker.Auto()) Model.Tick();
+                    if (Model.Data.flightsHandled != completed)
+                    {
+                        hud.ShowCompletion(Model.Data.score - score);
+                        Save();
+                    }
+                    if (TrafficStudy.Measuring) TrafficStudy.Observe(Model.ReadTraffic());
+                    if (!recordAlerted && recordThreshold > 0 && Model.Data.score > recordThreshold)
+                    {
+                        recordAlerted = true;
+                        Haptic(3);
+                        Sound.Queue(AirportCue.Record);
+                        hud.Highlight("NEW BEST  ·  " + Model.Data.score);
+                    }
+                    Best = Mathf.Max(Best, Model.Data.score);
+                    if (Model.Ended || Model.Data.reward)
+                    {
+                        clock.Reset();
+                        CancelGesture();
+                        Save();
+                        hud.Refresh();
+                        break;
+                    }
+                }
+            }
+            else clock.Reset();
+            if (Time.unscaledTime >= nextHud)
+            {
+                nextHud = Time.unscaledTime + .15f;
+                int moving = 0, queued = 0;
+                bool urgent = false, simulationLive = !Paused && !Modal;
+                foreach (var flight in Model.Data.flights)
+                {
+                    if (flight.OnRunway || flight.next >= 0) moving++;
+                    if (flight.state == FlightState.Waiting || flight.state == FlightState.TakeoffQueued ||
+                        flight.state == FlightState.LandingQueued || flight.OutsideHolding) queued++;
+                    if (flight.InAir && flight.fuel < 10f)
+                    {
+                        urgent = true;
+                        if (simulationLive && urgentAlerts.Add(flight.id)) Haptic(2);
+                    }
+                }
+                float load = queued * .17f + Model.Congestion.Count * .12f +
+                    (Model.Deadlock.Count > 0 ? .56f : 0) + (urgent ? .35f : 0);
+                Sound.SetOperationalState(true, simulationLive, Modal, load, Mathf.Clamp01(moving * .24f));
+                using (hudMarker.Auto()) hud.Refresh();
+            }
+            if (Time.unscaledTime >= nextSave)
+            {
+                if (Model.Data.time != checkpointTime || checkpoint.Failed) Save();
+                FlushBestPreferences();
+                nextSave = Time.unscaledTime + 5f;
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (!activity.Active || systemAudioPaused) return;
+            using (mapMarker.Auto()) map.Refresh();
+            hud.Animate();
+        }
+
+        private void Resize()
+        {
+            float oldZoom = fittedSize <= 0 ? 1 : Zoom;
+            previousWidth = Screen.width;
+            previousHeight = Screen.height;
+            previousSafe = Screen.safeArea;
+            if (previousWidth <= 0 || previousHeight <= 0) return;
+            var safe = previousSafe.width > 0 && previousSafe.height > 0 ? previousSafe :
+                new Rect(0, 0, previousWidth, previousHeight);
+            bool hadCamera = fittedSize > 0;
+            fittedSize = Mathf.Max(7.5f * previousHeight / safe.height, 12.5f * previousHeight / safe.width);
+            targetPosition = hadCamera ? airportCamera.transform.position : new Vector3(12, 7, -10);
+            targetSize = fittedSize / Mathf.Clamp(oldZoom, 1, 3);
+            hud.Safe.anchorMin = new Vector2(safe.xMin / previousWidth, safe.yMin / previousHeight);
+            hud.Safe.anchorMax = new Vector2(safe.xMax / previousWidth, safe.yMax / previousHeight);
+            CancelGesture();
+            CancelDraft();
+            if (hadCamera) contacts.Suppress();
+            ClampCamera();
+            airportCamera.orthographicSize = targetSize;
+            airportCamera.transform.position = targetPosition;
+        }
+
+        private void ResetCamera()
+        {
+            ResetMap();
+            airportCamera.transform.position = targetPosition;
+            airportCamera.orthographicSize = targetSize;
+        }
+
+        internal void ResetMap()
+        {
+            targetSize = fittedSize;
+            targetPosition = new Vector3(12, 7, -10) - SafeCenterOffset(targetSize);
+        }
+
+        internal void FocusSelected()
+        {
+            var flight = Model.FindFlight(Selected);
+            if (flight == null) return;
+            var point = AirportMap.FlightPosition(flight, Model.Data.time, out _);
+            targetSize = Mathf.Min(targetSize, fittedSize / 1.7f);
+            targetPosition = new Vector3(point.x, point.y, -10) - SafeCenterOffset(targetSize);
+            ClampCamera();
+        }
+
+        internal void ZoomButton(float factor) =>
+            ZoomAt(new Vector2(Screen.width * .5f, Screen.height * .5f), factor);
+
+        private Rect CameraSafeArea => previousSafe.width > 0 && previousSafe.height > 0
+            ? previousSafe : new Rect(0, 0, previousWidth, previousHeight);
+
+        private Vector3 SafeCenterOffset(float size)
+        {
+            var relative = CameraSafeArea.center - new Vector2(previousWidth * .5f, previousHeight * .5f);
+            return (Vector3)(relative * (2f * size / Mathf.Max(1, previousHeight)));
+        }
+
+        private void ClampCamera()
+        {
+            Rect safe = CameraSafeArea;
+            float unitsPerPixel = targetSize / Mathf.Max(1, previousHeight);
+            float marginX = Mathf.Max(0, 12.5f - unitsPerPixel * safe.width);
+            float marginY = Mathf.Max(0, 7.5f - unitsPerPixel * safe.height);
+            Vector3 center = new Vector3(12, 7, -10) - SafeCenterOffset(targetSize);
+            targetPosition = new Vector3(Mathf.Clamp(targetPosition.x, center.x - marginX, center.x + marginX),
+                Mathf.Clamp(targetPosition.y, center.y - marginY, center.y + marginY), -10);
+        }
+
+        private void AnimateCamera()
+        {
+            float blend = 1 - Mathf.Exp(-18f * Time.unscaledDeltaTime);
+            airportCamera.orthographicSize = Mathf.Lerp(airportCamera.orthographicSize, targetSize, blend);
+            airportCamera.transform.position = Vector3.Lerp(airportCamera.transform.position, targetPosition, blend);
+        }
+
+        internal Vector3 WorldOnScreen(Vector2 point)
+        {
+            Vector3 projected = airportCamera.ScreenToWorldPoint(new Vector3(point.x, point.y, 10));
+            projected.z = 0;
+            return projected;
+        }
+
+        private void ZoomAt(Vector2 point, float factor)
+        {
+            float newSize = Mathf.Clamp(targetSize / factor, fittedSize / 3f, fittedSize);
+            var relative = point - new Vector2(Screen.width * .5f, Screen.height * .5f);
+            targetPosition += (Vector3)(relative * (2f * (targetSize - newSize) / Mathf.Max(1, Screen.height)));
+            targetSize = newSize;
+            ClampCamera();
+        }
+
+        private void Pan(Vector2 from, Vector2 to)
+        {
+            targetPosition += (Vector3)((from - to) * (2f * targetSize / Mathf.Max(1, Screen.height)));
+            ClampCamera();
+        }
+
+        private bool OverUI(Vector2 screen)
+        {
+            if (previousSafe.width > 0 && previousSafe.height > 0 && !previousSafe.Contains(screen)) return true;
+            pointerData.Reset();
+            pointerData.position = screen;
+            hits.Clear();
+            eventSystem.RaycastAll(pointerData, hits);
+            return hits.Count > 0;
+        }
+
+        private void ReadInput()
+        {
+            var touches = FingerTouch.activeTouches;
+            FingerTouch first = default, second = default, released = default;
+            int live = 0;
+            bool hasRelease = false;
+            foreach (var touch in touches)
+            {
+                if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began)
+                    contacts.Begin(touch.touchId, OverUI(touch.screenPosition));
+                if (touch.phase == UnityEngine.InputSystem.TouchPhase.Ended ||
+                    touch.phase == UnityEngine.InputSystem.TouchPhase.Canceled)
+                {
+                    if (touch.touchId == touchId) { released = touch; hasRelease = true; }
+                    contacts.End(touch.touchId);
+                    continue;
+                }
+                if (live == 0) first = touch;
+                if (live == 1) second = touch;
+                live++;
+            }
+            if (live == 0) contacts.Reset();
+            if (Modal || contacts.Suppressed)
+            {
+                CancelGesture();
+                pinch = live > 0;
+                pinchDistance = 0;
+                return;
+            }
+            if (live >= 2)
+            {
+                Vector2 a = first.screenPosition, b = second.screenPosition;
+                Vector2 center = (a + b) * .5f;
+                float span = Vector2.Distance(a, b);
+                int low = Mathf.Min(first.touchId, second.touchId), high = Mathf.Max(first.touchId, second.touchId);
+                if (!pinch)
+                    pinchDistance = !contacts.CanPinch(first.touchId, second.touchId) || OverUI(a) || OverUI(b)
+                        ? 0f : Mathf.Max(2f, span);
+                else if (pinchDistance > 0f)
+                {
+                    if (!contacts.CanPinch(first.touchId, second.touchId)) pinchDistance = 0f;
+                    else if (low == pinchFirst && high == pinchSecond && span >= 2f)
+                    {
+                        Pan(pinchCenter, center);
+                        ZoomAt(center, span / pinchDistance);
+                    }
+                    if (pinchDistance > 0f) pinchDistance = Mathf.Max(2f, span);
+                }
+                pinch = true;
+                CancelDraft();
+                pinchFirst = low;
+                pinchSecond = high;
+                pinchCenter = center;
+                CancelGesture();
+                return;
+            }
+            if (pinch)
+            {
+                if (live == 0) pinch = false;
+                return;
+            }
+            if (hasRelease)
+            {
+                if (released.phase == UnityEngine.InputSystem.TouchPhase.Ended) EndGesture(released.screenPosition);
+                else CancelGesture();
+            }
+            if (live == 1)
+            {
+                if (first.phase == UnityEngine.InputSystem.TouchPhase.Began)
+                {
+                    BeginGesture(first.screenPosition);
+                    if (tracking) touchId = first.touchId;
+                }
+                else if (first.touchId == touchId) MoveGesture(first.screenPosition);
+                return;
+            }
+            if (touchId != -1) CancelGesture();
+            if (touches.Count > 0) return;
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+            Vector2 point = mouse.position.ReadValue();
+            if (mouse.leftButton.wasPressedThisFrame) BeginGesture(point);
+            if (mouse.leftButton.isPressed) MoveGesture(point);
+            if (mouse.leftButton.wasReleasedThisFrame) EndGesture(point);
+            float scroll = mouse.scroll.ReadValue().y;
+            if (Mathf.Abs(scroll) > .01f && !Modal && !OverUI(point)) ZoomAt(point, scroll > 0 ? 1.13f : .885f);
+            if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame && !Modal) TogglePause();
+        }
+
+        private static int Snap(Vector3 world)
+        {
+            int x = Mathf.RoundToInt(world.x), y = Mathf.RoundToInt(world.y);
+            return x < 0 || x >= AirportModel.Columns || y < 0 || y >= AirportModel.Rows ? -1 : AirportModel.Node(x, y);
+        }
+
+        private void BeginGesture(Vector2 point)
+        {
+            if (Modal || OverUI(point)) { CancelGesture(); return; }
+            CancelDraft();
+            if (Mode != Tool.Inspect)
+            {
+                targetPosition = airportCamera.transform.position;
+                targetSize = airportCamera.orthographicSize;
+            }
+            tracking = true;
+            moved = false;
+            start = last = point;
+            Vector3 world = WorldOnScreen(point);
+            startNode = Snap(world);
+            var flight = map.FlightNear(world);
+            startFlight = flight != null && flight.state == FlightState.Holding ? flight.id : 0;
+            canPan = flight == null && map.GateNear(world) == null && map.EdgeNear(world) < 0;
+        }
+
+        private void MoveGesture(Vector2 point)
+        {
+            if (!tracking) return;
+            if (!moved && Vector2.Distance(start, point) < Mathf.Max(8, Screen.height * .012f)) return;
+            moved = true;
+            if (Mode == Tool.Build)
+            {
+                int cost = Model.Plan(startNode, Snap(WorldOnScreen(point)), plan);
+                map.Preview(plan, cost > 0 && cost <= Model.Data.budget);
+                hud.BuildPreview(point, cost < 0 ? "Invalid connection" : cost == 0 ? "Already connected" :
+                    cost > Model.Data.budget ? "Cost " + cost + " · available " + Model.Data.budget :
+                    "Taxiway · " + cost);
+
+            }
+            else if (Mode == Tool.Inspect && canPan) Pan(last, point);
+            last = point;
+        }
+
+        private void EndGesture(Vector2 point)
+        {
+            if (!tracking) return;
+            if (Modal || OverUI(point)) { CancelGesture(); return; }
+            MoveGesture(point);
+            Vector3 world = WorldOnScreen(point);
+            if (Mode == Tool.Build && moved)
+            {
+                int end = Snap(world);
+                int cost = Model.Plan(startNode, end, plan);
+                if (cost > 0 && cost <= Model.Data.budget) StageDraft(Tool.Build, startNode, end, cost);
+                else Feedback(false, "", "Choose a clear, affordable taxiway.");
+            }
+            if (Mode == Tool.Gate && !moved)
+            {
+                int node = Snap(world);
+                if (Model.CanBuildGate(node, MediumGate, LargeGate)) StageDraft(Tool.Gate, node, -1, Model.GateCost(MediumGate, LargeGate));
+                else Feedback(false, "", "Choose a connected, affordable gate endpoint.");
+            }
+            if (Mode == Tool.Remove && !moved)
+            {
+                int edge = map.EdgeNear(world);
+                if (edge >= 0) StageDraft(Tool.Remove, edge, -1, 0);
+            }
+            if (Mode == Tool.Inspect)
+            {
+                var gateAt = map.GateNear(world);
+                var flightAt = map.FlightNear(world);
+                var selected = Model.FindFlight(Selected);
+                if (moved && gateAt != null && Model.FindFlight(startFlight) is Flight dragged && dragged.state == FlightState.Holding)
+                {
+                    SelectFlight(startFlight);
+                    SelectGate(gateAt.id);
+                }
+                else if (!moved)
+                {
+                    if (gateAt != null && selected != null && selected.InAir && selected.gate == 0) SelectGate(gateAt.id);
+                    else if (flightAt != null) SelectFlight(flightAt.id);
+                    else if (gateAt != null) SelectGate(gateAt.id);
+                    else { Selected = 0; SelectedGate = 0; SelectedEdge = map.EdgeNear(world); }
+                }
+            }
+            CancelGesture();
+            hud.Refresh();
+        }
+
+        private void CancelGesture()
+        {
+            if (tracking && !HasDraft) map?.Preview(plan, false, true);
+            hud?.HideBuildPreview();
+            tracking = false;
+            touchId = -1;
+        }
+
+        private void StageDraft(Tool tool, int from, int to, int cost)
+        {
+            draftTool = tool;
+            draftStart = from;
+            draftEnd = to;
+            draftCost = cost;
+            draftMedium = MediumGate;
+            draftLarge = LargeGate;
+            if (tool == Tool.Remove) map.HighlightDraft(Model.FindTaxiway(from), -1);
+            else if (tool == Tool.Gate) map.HighlightDraft(null, from);
+        }
+
+        internal void CancelDraft()
+        {
+            if (!HasDraft) return;
+            draftTool = null;
+            map?.Preview(plan, false, true);
+            map?.HighlightDraft(null, -1);
+        }
+
+        internal void ConfirmDraft()
+        {
+            if (!HasDraft || Modal || !activity.Active) return;
+            bool accepted;
+            switch (draftTool.Value)
+            {
+                case Tool.Build:
+                    int cost = Model.Plan(draftStart, draftEnd, plan);
+                    accepted = cost == draftCost && Model.BuildTaxiway(plan, cost);
+                    break;
+                case Tool.Gate:
+                    accepted = draftCost == Model.GateCost(draftMedium, draftLarge) && Model.BuildGate(draftStart, draftMedium, draftLarge);
+                    break;
+                default:
+                    accepted = Model.EditTaxiway(draftStart, -1);
+                    break;
+            }
+            CancelDraft();
+            Feedback(accepted, "Airfield updated.", "The route, occupancy, or cost changed. Try again.", 1);
+            hud.Refresh();
+        }
+
+        internal void SelectFlight(int id)
+        {
+            if (Modal || Model.FindFlight(id) == null) return;
+            CancelDraft();
+            Selected = id;
+            SelectedGate = 0;
+            SelectedEdge = -1;
+            Mode = Tool.Inspect;
+            hud.Refresh();
+        }
+
+        internal void SelectGate(int id)
+        {
+            if (Modal) return;
+            var selected = Model.FindFlight(Selected);
+            if (selected != null && selected.InAir && selected.gate == 0)
+            {
+                if (Feedback(Model.Assign(selected.id, id), "Landing clearance issued.", "Wait for holding clearance and pick a compatible connected gate.") && CanAutoStart)
+                {
+                    Paused = false;
+                    CanAutoStart = false;
+                }
+            }
+            else
+            {
+                Selected = 0;
+                SelectedGate = id;
+                SelectedEdge = -1;
+            }
+            hud.Refresh();
+        }
+
+        internal void ClearDeparture(int id)
+        {
+            if (Model.FindFlight(id)?.state != FlightState.Ready) return;
+            Feedback(Model.Depart(id), "Departure clearance issued.", "Connect this gate to the runway entry first.");
+        }
+
+        internal void SetTool(Tool tool)
+        {
+            CancelDraft();
+            Mode = tool;
+            Selected = 0;
+            SelectedGate = 0;
+            SelectedEdge = -1;
+            CancelGesture();
+            hud.Refresh();
+        }
+
+        internal void CycleGateKind()
+        {
+            CancelDraft();
+            if (LargeGate) LargeGate = MediumGate = false;
+            else if (!MediumGate) MediumGate = true;
+            else if (Model.Growth >= AirportStage.International) LargeGate = true;
+            else MediumGate = false;
+            hud.Refresh();
+        }
+
+        internal void EditDirection(int direction)
+        {
+            if (direction == -1 && Model.FindTaxiway(SelectedEdge) != null)
+            {
+                StageDraft(Tool.Remove, SelectedEdge, -1, 0);
+                hud.Refresh();
+                return;
+            }
+            Feedback(Model.EditTaxiway(SelectedEdge, direction), "Taxiway updated.", "This taxiway is in use or required for a departure.");
+            hud.Refresh();
+        }
+
+        internal void TogglePause()
+        {
+            Sound?.RequestAudio();
+            Paused = !Paused;
+            PauseMenu = Paused;
+            CanAutoStart = false;
+            CancelGesture();
+            if (Paused) Save();
+            hud.Refresh();
+        }
+
+        internal void LeaveIntro()
+        {
+            Sound?.RequestAudio();
+            if (PauseMenu) Paused = false;
+            Welcome = PauseMenu = false;
+            hud.Refresh();
+        }
+
+        internal void SecondaryIntro()
+        {
+            bool showControls = Welcome;
+            Welcome = PauseMenu = false;
+            if (showControls) ShowMenu(true);
+            else hud.Refresh();
+        }
+
+        internal void CycleSpeed()
+        {
+            Speed = Speed == 3 ? 1 : Speed + 1;
+            hud.Refresh();
+        }
+
+        internal void CyclePolicy()
+        {
+            Model.Data.policy = (RunwayPolicy)(((int)Model.Data.policy + 1) % ((int)RunwayPolicy.Emergency + 1));
+            Save();
+            hud.Refresh();
+        }
+
+        internal void ShowControls(bool visible)
+        {
+            ControlMenu = visible;
+            hud.Refresh();
+        }
+
+        internal void ShowTraffic(bool visible)
+        {
+            TrafficMenu = visible;
+            hud.Refresh();
+        }
+
+        internal void StartTrafficSample()
+        {
+            TrafficStudy.Begin(Model.ReadTraffic());
+            ShowMenu(false);
+            hud.Notice("Traffic sample started. It counts 60 seconds of running simulation.");
+        }
+
+        internal void ToggleAutomation()
+        {
+            if (!Model.SetAutomation(!Model.Data.automatic)) return;
+            Save();
+            hud.Refresh();
+        }
+
+        internal void CycleGatePolicy()
+        {
+            Model.Data.gatePolicy = Model.Data.gatePolicy == GatePolicy.ProtectMedium
+                ? GatePolicy.QuickTurnaround : GatePolicy.ProtectMedium;
+            Save();
+            hud.Refresh();
+        }
+
+        internal void Claim(RewardOption option)
+        {
+            if (!Model.ClaimReward(option)) return;
+            Save();
+            Haptic(3);
+            hud.Notice("Upgrade installed");
+            hud.Refresh();
+        }
+
+        internal void ShowMenu(bool visible)
+        {
+            if (visible) CancelDraft();
+            Menu = visible;
+            AudioMenu = TrafficMenu = ControlMenu = ConfirmRestart = false;
+            CancelGesture();
+            if (visible) Save();
+            hud.Refresh();
+        }
+
+        internal void ToggleFrameRate()
+        {
+            Prefer30 = !Prefer30;
+            PlayerPrefs.SetInt(SaveKey + ".30fps", Prefer30 ? 1 : 0);
+            PlayerPrefs.Save();
+            ApplyFrameBudget();
+            hud.Refresh();
+        }
+
+        private void ApplyFrameBudget()
+        {
+            int thermal = 0;
+#if UNITY_IOS && !UNITY_EDITOR
+            thermal = AirportFlowThermalState();
+#endif
+            FrameTarget = frameBudget.Observe(Prefer30, thermal, Time.unscaledTime);
+            if (Application.targetFrameRate != FrameTarget) Application.targetFrameRate = FrameTarget;
+        }
+
+        internal void ShowAudio(bool visible)
+        {
+            AudioMenu = visible;
+            hud.Refresh();
+        }
+
+        private void OnCue(AirportCue cue)
+        {
+            Sound?.Queue(cue);
+            if (cue == AirportCue.Expansion) hud.Highlight("AIRFIELD EXPANDED");
+            else if (cue == AirportCue.Reward) hud.Highlight("UPGRADE INSTALLED");
+        }
+
+        private void OnMoodChanged(TrafficMoodChange change)
+        {
+            if (change == TrafficMoodChange.Clear) hud.Highlight("TRAFFIC FLOW RESTORED");
+        }
+
+        internal void AskRestart() { NextSite = Model.Data.site; ConfirmRestart = true; hud.Refresh(); }
+
+        internal void CycleSite()
+        {
+            NextSite = (AirportSite)(((int)NextSite + 1) % ((int)AirportSite.Desert + 1));
+            hud.Refresh();
+        }
+
+        internal void Restart()
+        {
+            CancelDraft();
+            urgentAlerts.Clear();
+            recordAlerted = false;
+            recordThreshold = Best;
+            Model.Cue -= OnCue;
+            Model = NewModel(ConfirmRestart ? NextSite : Model.Data.site);
+            Model.Cue += OnCue;
+            Sound.ResetMood();
+            Selected = SelectedGate = 0;
+            SelectedEdge = -1;
+            CanAutoStart = Paused = true;
+            Welcome = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = ConfirmRestart = Menu = false;
+            TrafficStudy = new TrafficComparison();
+            LargeGate = MediumGate = false;
+            CancelGesture();
+            Speed = 1;
+            Mode = Tool.Inspect;
+            clock.Reset();
+            ResetCamera();
+            Save();
+            hud.Refresh();
+        }
+
+        internal void SetHaptics()
+        {
+            Haptics = !Haptics;
+            PlayerPrefs.SetInt(SaveKey + ".haptics", Haptics ? 1 : 0);
+            Haptic();
+            PlayerPrefs.Save();
+            hud.Refresh();
+        }
+
+        private bool Feedback(bool accepted, string success, string failure, int successHaptic = 0)
+        {
+            hud.Notice(accepted ? success : failure);
+            Haptic(accepted ? successHaptic : 2);
+            if (accepted) Save();
+            return accepted;
+        }
+
+        private void Haptic(int kind = 0)
+        {
+#if UNITY_IOS && !UNITY_EDITOR
+            if (!Haptics || !activity.Active || Time.unscaledTime < nextHaptic) return;
+            nextHaptic = Time.unscaledTime + .38f;
+            AirportFlowHaptic(kind);
+#endif
+        }
+
+#if UNITY_IOS && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern void AirportFlowHaptic(int kind);
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern int AirportFlowThermalState();
+#endif
+
+        private static AirportData DecodeSave(string content)
+        {
+            if (string.IsNullOrEmpty(content)) return null;
+            try
+            {
+                var data = JsonUtility.FromJson<AirportData>(content);
+                return AirportModel.IsValidSave(data) ? data : null;
+            }
+            catch (ArgumentException) { return null; }
+        }
+
+        private void Save(bool flush = false)
+        {
+            if (Model == null) return;
+            using (saveMarker.Auto())
+            {
+                Best = Mathf.Max(Best, Model.Data.score);
+                checkpoint.Schedule(JsonUtility.ToJson(Model.Data));
+                checkpointTime = Model.Data.time;
+                if (persistedBest != Best)
+                {
+                    persistedBest = Best;
+                    PlayerPrefs.SetInt(SaveKey + ".best", Best);
+                    bestPrefsDirty = true;
+                }
+                if (flush)
+                {
+                    FlushBestPreferences();
+                    if (!checkpoint.Flush(350))
+                        Debug.LogWarning("Airport Flow checkpoint still pending or storage unavailable; the last valid save is intact.");
+                }
+            }
+        }
+
+        private void FlushBestPreferences()
+        {
+            if (!bestPrefsDirty) return;
+            PlayerPrefs.Save();
+            bestPrefsDirty = false;
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (activity.SetPaused(paused)) Suspend();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (activity.SetFocused(focused)) Suspend();
+        }
+
+        private void Suspend()
+        {
+            if (Model == null) return;
+            Sound?.Suspend();
+            Paused = true;
+            CanAutoStart = false;
+            clock.Reset();
+            CancelGesture();
+            CancelDraft();
+            contacts.Suppress();
+            pinch = false;
+            Save(flush: true);
+            hud.Refresh();
+        }
+
+        private void OnApplicationQuit() => Save(flush: true);
+
+        private void OnDestroy()
+        {
+            if (Model != null) Model.Cue -= OnCue;
+            if (Sound) Sound.MoodChanged -= OnMoodChanged;
+            if (activeSession == this)
+            {
+                checkpoint?.Flush(350);
+                activeSession = null;
+            }
+        }
+    }
+}

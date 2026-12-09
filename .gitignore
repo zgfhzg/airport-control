@@ -1,0 +1,21 @@
+/Library/
+/Temp/
+/Obj/
+/Logs/
+/UserSettings/
+/Builds/
+/MemoryCaptures/
+.DS_Store
+/mono_crash.*
+Checks/bin/
+Checks/obj/
+*.csproj.user
+*.sln
+
+# Local Apple signing and distribution files
+*.mobileprovision
+*.p12
+AuthKey_*.p8
+*.xcarchive/
+*.ipa
+Checks/__pycache__/

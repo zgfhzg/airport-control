@@ -1,0 +1,786 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace AirportFlow
+{
+    internal sealed class AirportHud
+    {
+        private static readonly Color Ink = ColorOf("#354740");
+        private static readonly Color InkSoft = ColorOf("#647e74");
+        private static readonly Color Paper = ColorOf("#f3f1e8");
+        private static readonly Color White = ColorOf("#fff9e9");
+        private static readonly Color Moss = ColorOf("#355954");
+        private static readonly Color Glass = new Color32(250, 251, 240, 244);
+        private static readonly Color Coral = ColorOf("#bc7755");
+        private static Font regularFont, boldFont;
+        private readonly AirportSession session;
+        public RectTransform Safe { get; }
+        public RectTransform Markers { get; }
+        private readonly RectTransform top, footer, modalRoot, modalCard;
+        private readonly Text rating, time, score, budget, pauseLabel, speedLabel, runway, selection, hint, status, best, trafficLoad, points;
+        private readonly Image timeIcon;
+        private readonly Button focusButton;
+        private readonly RectTransform draftPanel, buildBubble;
+        private readonly Text draftText, bubbleText;
+        private readonly CanvasGroup modalFade, pointsFade, highlightFade;
+        private readonly Text highlight;
+        private float highlightStart = -10f;
+        private float pointsStart = -10;
+        private bool modalWasOpen;
+        private readonly Text modalHeading, modalBody;
+        private readonly Text[] modalLabels = new Text[5];
+        private readonly Button[] modalButtons = new Button[5];
+        private readonly Button[] operations = new Button[4];
+        private readonly Text[] toolCaptions = new Text[4];
+        private readonly Image[] toolIcons = new Image[4];
+        private readonly Button[] detail = new Button[4];
+        private readonly Text[] detailLabels = new Text[4];
+        private readonly Dictionary<int, FlightRow> arrivals = new Dictionary<int, FlightRow>();
+        private readonly Dictionary<int, FlightRow> departures = new Dictionary<int, FlightRow>();
+        private readonly List<int> retiredRows = new List<int>();
+        private readonly RectTransform arrivalsContent, departuresContent;
+        private readonly Text arrivalsCount, departuresCount, arrivalsEmpty, departuresEmpty;
+        private readonly Text gateKind;
+        private readonly FlightList arrivalList, departureList;
+        private readonly RectTransform infoPanel;
+        private float hintUntil;
+        private readonly bool[] detailVisible = new bool[4];
+        private readonly bool[] modalVisible = new bool[5];
+        private readonly Action[] modalActions = new Action[5];
+        private readonly Action[] detailActions = new Action[4];
+
+        private sealed class FlightRow
+        {
+            public int index;
+            public bool visible;
+            public Button button;
+            public Text label, subtitle, indicator;
+        }
+
+        private sealed class FlightList
+        {
+            public RectTransform root, content, area;
+            public Text count, empty, heading;
+            public string title;
+            public bool open;
+        }
+
+        public AirportHud(Canvas canvas, AirportSession session)
+        {
+            this.session = session;
+            Markers = Rect(canvas.transform, "World labels");
+            // World labels redraw as aircraft move. Keep the static controls on the root canvas.
+            Markers.gameObject.AddComponent<Canvas>();
+            Safe = Rect(canvas.transform, "Safe area");
+
+            top = Rect(Safe, "Flight instruments", new Vector2(0, 1), new Vector2(1, 1),
+                new Vector2(18, -122), new Vector2(-18, -10));
+            var instruments = Box(top,"Instruments",0,0,435,106,0,.5f);
+            Panel(instruments, new Color32(46,68,67,245), true, 22);
+            score = Metric(instruments, 12, "HANDLED");
+            rating = Metric(instruments, 118, "RATING");
+            budget = Metric(instruments, 224, "BUILD");
+            time = Metric(instruments, 330, "TIME");
+            var clockPod = Right(top,0,0,354,112);
+            Panel(clockPod, new Color32(46,68,67,245), true, 22);
+            MakeButton(Right(clockPod,6,0,108,106), "", () => session.ShowMenu(true), true, out _);
+            Icon(Right(clockPod,41,0,38,38), "Menu", White);
+            var speed = MakeButton(Right(clockPod,122,0,108,106), "1×", () => session.CycleSpeed(), true, out speedLabel);
+            ((Image)speed.targetGraphic).color = ColorOf("#4b6862");
+            MakeButton(Right(clockPod,238,0,108,106), "", () => session.TogglePause(), false, out pauseLabel);
+            timeIcon = Icon(Right(clockPod,272,0,40,40), "Play", Ink);
+            pauseLabel.text = "";
+
+            var left = Box(Safe, "Approaches", 18, -134, 250, 112, 0, 1);
+            left.pivot = new Vector2(0, 1);
+            var right = Right(Safe, 18, -134, 250, 112, 1);
+            right.pivot = new Vector2(1, 1);
+            arrivalList = FlightPanel(left, "ARRIVALS", "No arrivals", true);
+            departureList = FlightPanel(right, "DEPARTURES", "No departures", false);
+            arrivalsContent = arrivalList.content;
+            arrivalsCount = arrivalList.count;
+            arrivalsEmpty = arrivalList.empty;
+            departuresContent = departureList.content;
+            departuresCount = departureList.count;
+            departuresEmpty = departureList.empty;
+
+            infoPanel = Right(Safe, 18, -429, 250, 290, 1);
+            infoPanel.pivot = new Vector2(1, 1);
+            Panel(infoPanel, Glass, true, 12);
+            var strip = Rect(infoPanel, "Detail header", new Vector2(0, 1), new Vector2(1, 1), new Vector2(10, -66), new Vector2(-10, -10));
+            selection = Label(strip, "", 21, TextAnchor.MiddleLeft, Ink, true);
+            for (int i = 0; i < detail.Length; i++)
+            {
+                int index = i;
+                var box = Box(infoPanel, "Detail command " + (i + 1), 9 + 116 * (i % 2), -65 - 110 * (i / 2), 110, 106, 0, 1);
+                box.pivot = new Vector2(0, 1);
+                detail[i] = MakeButton(box, "", () => detailActions[index]?.Invoke(), i == 0, out detailLabels[i]);
+            }
+
+            runway = Label(Box(Safe, "Runway status", 283, -138, 246, 36, 0, 1), "", 16, TextAnchor.MiddleCenter, White, true);
+            var runwayBack = runway.transform.parent as RectTransform;
+            runwayBack.pivot = new Vector2(0, 1);
+            Panel(runwayBack, new Color32(57, 89, 81, 226), false, 8);
+            runway.transform.SetAsLastSibling();
+            var trafficBox = Box(Safe, "Airfield queues", 283, -182, 398, 36, 0, 1);
+            trafficBox.pivot = new Vector2(0, 1);
+            Panel(trafficBox, new Color32(247, 249, 237, 226), false, 8);
+            trafficLoad = Label(trafficBox, "", 15, TextAnchor.MiddleCenter, Ink, true);
+            var messagePod = Box(Safe, "Airfield message", 0, 156, 640, 44, .5f, 0);
+            Panel(messagePod, new Color32(243,241,232,232), false, 18);
+            status = Label(messagePod, "", 16, TextAnchor.MiddleCenter, Ink, true);
+            var hintPod = Box(Safe, "Action feedback", 0, 205, 650, 48, .5f, 0);
+            Panel(hintPod, new Color32(46,68,67,242), false, 18);
+            hint = Label(hintPod, "", 17, TextAnchor.MiddleCenter, White, true);
+            hintPod.gameObject.SetActive(false);
+
+            footer = Rect(Safe, "Map toolbar", new Vector2(0, 0), new Vector2(1, 0), new Vector2(18, 12), new Vector2(-18, 130));
+            Panel(Box(footer, "Tool capsule",0,0,473,112,0,.5f),new Color32(46,68,67,245),true,21);
+            Panel(Right(footer,0,0,350,112),new Color32(46,68,67,245),true,21);
+            string[] names = { "INSPECT", "TAXIWAY", "ADD GATE", "REMOVE" };
+            for (int i = 0; i < operations.Length; i++)
+            {
+                var mode = (AirportSession.Tool)i;
+                var tool = Box(footer, names[i], 7 + 116 * i, 0, 110, 106, 0, .5f);
+                operations[i] = MakeButton(tool, "", () => session.SetTool(mode), i == 0, out _);
+                toolCaptions[i] = Label(Box(tool, "Tool label", 0, -18, 102, 22, .5f, .5f), names[i], 13, TextAnchor.MiddleCenter, Ink, true);
+                toolIcons[i] = Icon(Box(tool, "Tool icon", 0, 9, 34, 34, .5f, .5f),
+                    new[] {"Inspect","Taxiway","Gate","Remove"}[i], Ink);
+            }
+            var gateToggle = MakeButton(Box(footer, "Gate type", 481, 0, 144, 106, 0, .5f),
+                "SMALL GATE", session.CycleGateKind, false, out gateKind);
+            gateToggle.gameObject.SetActive(false);
+            MakeButton(Right(footer, 6, 0, 108, 106), "+", () => session.ZoomButton(1.25f), false, out _);
+            MakeButton(Right(footer, 121, 0, 108, 106), "−", () => session.ZoomButton(.8f), false, out _);
+            MakeButton(Right(footer, 236, 0, 108, 106), "FIT", () => session.ResetMap(), false, out _);
+            focusButton = MakeButton(Box(footer, "Focus aircraft", 482, 0, 142, 106, 0, .5f),
+                "LOCATE", session.FocusSelected, true, out _);
+            best = Label(Right(footer, 359, -4, 182, 38), "", 16, TextAnchor.MiddleRight, InkSoft, true);
+            draftPanel = Box(Safe, "Construction confirmation", 0, 219, 512, 164, .5f, 0);
+            Panel(draftPanel, Paper, true, 19);
+            draftText = Label(Box(draftPanel, "Current estimate", 0, 53, 450, 34, .5f, .5f),
+                "", 21, TextAnchor.MiddleCenter, Ink, true);
+            MakeButton(Box(draftPanel, "Cancel construction", -124, -19, 234, 106, .5f, .5f),
+                "CANCEL", () => { session.CancelDraft(); Refresh(); }, false, out _);
+            MakeButton(Box(draftPanel, "Confirm construction", 124, -19, 234, 106, .5f, .5f),
+                "CONFIRM", session.ConfirmDraft, true, out _);
+            draftPanel.gameObject.SetActive(false);
+            buildBubble = Box(Safe, "Finger-clear construction cost", 0, 0, 286, 51, .5f, .5f);
+            Panel(buildBubble, Moss, false, 17);
+            bubbleText = Label(buildBubble, "", 19, TextAnchor.MiddleCenter, White, true);
+            buildBubble.gameObject.SetActive(false);
+
+            points = Label(Box(Safe, "Completion", 0, -116, 235, 58, .5f, 1), "", 24, TextAnchor.MiddleCenter, White, true);
+            Panel((RectTransform)points.transform.parent, Moss, false, 22);
+            points.transform.SetAsLastSibling();
+            pointsFade = points.transform.parent.gameObject.AddComponent<CanvasGroup>();
+            pointsFade.alpha = 0;
+            var highlightPod = Box(Safe, "Operational milestone", 0, -178, 342, 46, .5f, 1);
+            Panel(highlightPod, ColorOf("#42645a"), false, 20);
+            highlight = Label(highlightPod, "", 17, TextAnchor.MiddleCenter, White, true);
+            highlightFade = highlightPod.gameObject.AddComponent<CanvasGroup>();
+            highlightFade.alpha = 0;
+            highlightFade.blocksRaycasts = false;
+            modalRoot = Rect(Safe, "Session overlay");
+            modalFade = modalRoot.gameObject.AddComponent<CanvasGroup>();
+            Panel(modalRoot, new Color32(36, 58, 50, 160), true, 0);
+            modalCard = Box(modalRoot, "Overlay card", 0, 0, 620, 554, .5f, .5f);
+            Panel(modalCard, Paper, true, 22);
+            modalHeading = Label(Box(modalCard, "Dialog title", 25, -24, 570, 47, 0, 1), "", 35, TextAnchor.MiddleLeft, Ink, true);
+            modalHeading.transform.parent.GetComponent<RectTransform>().pivot = new Vector2(0, 1);
+            modalBody = Label(Box(modalCard, "Dialog message", 25, -77, 570, 106, 0, 1), "", 21, TextAnchor.UpperLeft, InkSoft);
+            modalBody.transform.parent.GetComponent<RectTransform>().pivot = new Vector2(0, 1);
+            for (int i = 0; i < modalButtons.Length; i++)
+            {
+                int index = i;
+                var box = Box(modalCard, "Dialog action", 24, -180 - 110 * i, 572, 106, 0, 1);
+                box.pivot = new Vector2(0, 1);
+                modalButtons[i] = MakeButton(box, "", () => modalActions[index]?.Invoke(), i == 0, out modalLabels[i]);
+            }
+            modalRoot.gameObject.SetActive(false);
+        }
+
+        public static Color ColorOf(string hex)
+        {
+            ColorUtility.TryParseHtmlString(hex, out var color);
+            return color;
+        }
+
+        public static RectTransform Rect(Transform parent, string name)
+        {
+            return Rect(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+        }
+
+        private static RectTransform Rect(Transform parent, string name, Vector2 min, Vector2 max, Vector2 left, Vector2 right)
+        {
+            var obj = new GameObject(name, typeof(RectTransform));
+            var rect = (RectTransform)obj.transform;
+            rect.SetParent(parent, false);
+            rect.anchorMin = min;
+            rect.anchorMax = max;
+            rect.offsetMin = left;
+            rect.offsetMax = right;
+            return rect;
+        }
+
+        private static RectTransform Box(Transform parent, string name, float x, float y, float width, float height, float ax, float ay)
+        {
+            var rect = Rect(parent, name);
+            rect.anchorMin = rect.anchorMax = new Vector2(ax, ay);
+            rect.pivot = new Vector2(ax, .5f);
+            rect.sizeDelta = new Vector2(width, height);
+            rect.anchoredPosition = new Vector2(x, y);
+            return rect;
+        }
+
+        private static RectTransform Right(Transform parent, float x, float y, float width, float height, float ay = .5f) =>
+            Box(parent, "Right aligned", -x, y, width, height, 1, ay);
+
+        private static Sprite rounded;
+        private static Sprite Rounded()
+        {
+            if (rounded) return rounded;
+            rounded = Resources.Load<Sprite>("AirportFlow/Rounded");
+            if (rounded) return rounded;
+            const int size = 32, radius = 10;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false) { name = "Rounded panel" };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float dx = x - Mathf.Clamp(x, radius, size - radius - 1);
+                float dy = y - Mathf.Clamp(y, radius, size - radius - 1);
+                byte alpha = (byte)Mathf.RoundToInt(Mathf.Clamp01(radius + .2f - Mathf.Sqrt(dx * dx + dy * dy)) * 255);
+                pixels[y * size + x] = new Color32(255, 255, 255, alpha);
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            rounded = Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(.5f, .5f), 100, 0, SpriteMeshType.FullRect,
+                new Vector4(11, 11, 11, 11));
+            return rounded;
+        }
+
+        private static Image Panel(RectTransform rect, Color tint, bool hit, int rounding)
+        {
+            var image = rect.gameObject.AddComponent<Image>();
+            if (rounding > 0)
+            {
+                image.sprite = Rounded();
+                image.type = Image.Type.Sliced;
+                image.pixelsPerUnitMultiplier = 10f / rounding;
+            }
+            image.color = tint;
+            image.raycastTarget = hit;
+            return image;
+        }
+
+        public static Text Text(RectTransform rect, int size, TextAnchor align, Color color, bool bold = false)
+        {
+            if (!regularFont) regularFont = Resources.Load<Font>("AirportFlow/Typography/OpenSans-Regular");
+            if (!boldFont) boldFont = Resources.Load<Font>("AirportFlow/Typography/OpenSans-Bold");
+            var text = rect.gameObject.AddComponent<Text>();
+            var face = bold ? boldFont : regularFont;
+            text.font = face ? face : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.fontStyle = !face && bold ? FontStyle.Bold : FontStyle.Normal;
+            text.fontSize = size;
+            text.alignment = align;
+            text.color = color;
+            text.raycastTarget = false;
+            text.supportRichText = false;
+            return text;
+        }
+
+        private static Text Label(RectTransform rect, string label, int size, TextAnchor align, Color color, bool bold = false)
+        {
+            Text text = Text(Rect(rect, "Label"), size, align, color, bold);
+            text.text = label;
+            return text;
+        }
+
+        private static Button MakeButton(RectTransform rect, string label, Action action, bool active, out Text text)
+        {
+            var image = Panel(rect, active ? Moss : ColorOf("#e7eee1"), true, 9);
+            var button = rect.gameObject.AddComponent<Button>();
+            button.targetGraphic = image;
+            text = Label(rect, label, 18, TextAnchor.MiddleCenter, active ? White : Ink, true);
+            button.onClick.AddListener(() => action());
+            return button;
+        }
+
+        private static Image Icon(RectTransform rect, string name, Color tint)
+        {
+            var image = rect.gameObject.AddComponent<Image>();
+            image.sprite = AirportMap.Asset("Icon" + name);
+            image.color = tint;
+            image.preserveAspect = true;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        private static Text Metric(RectTransform parent, float x, string label)
+        {
+            var box = Box(parent, label, x, 0, 96, 64, 0, .5f);
+            Label(Box(box, "Caption", 0, -17, 98, 22, .5f, .5f), label, 12, TextAnchor.MiddleCenter, ColorOf("#b6cdc4"), true);
+            return Label(Box(box, "Value", 0, 9, 98, 38, .5f, .5f), "0", 27, TextAnchor.MiddleCenter, White, true);
+        }
+
+        private FlightList FlightPanel(RectTransform root, string title, string empty, bool initiallyOpen)
+        {
+            Panel(root, Glass, true, 18);
+            var list = new FlightList {root = root, title = title, open = initiallyOpen};
+            var heading = Rect(root, "Flight list toggle", new Vector2(0, 1), new Vector2(1, 1), new Vector2(5, -111), new Vector2(-5, -5));
+            MakeButton(heading, "", () => { list.open = !list.open; Refresh(); }, true, out var label);
+            list.heading = label;
+            var count = Label(Box(heading, "Count", 21, 0, 40, 36, 0, .5f), "0", 16, TextAnchor.MiddleCenter, ColorOf("#c0ddd1"), true);
+            var area = Rect(root, "Scrollable flights", Vector2.zero, Vector2.one, new Vector2(6, 7), new Vector2(-6, -117));
+            var mask = Rect(area, "Viewport");
+            mask.gameObject.AddComponent<RectMask2D>();
+            Panel(mask, new Color(1, 1, 1, 0), true, 0);
+            var content = Rect(mask, "Rows");
+            content.anchorMin = new Vector2(0, 1);
+            content.anchorMax = Vector2.one;
+            content.pivot = new Vector2(.5f, 1);
+            content.sizeDelta = new Vector2(0, 0);
+            content.anchoredPosition = Vector2.zero;
+            var scroll = area.gameObject.AddComponent<ScrollRect>();
+            scroll.content = content;
+            scroll.viewport = mask;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 45;
+            var placeholder = Label(mask, empty, 17, TextAnchor.UpperCenter, InkSoft);
+            list.area = area;
+            list.content = content;
+            list.count = count;
+            list.empty = placeholder;
+            return list;
+        }
+
+        private FlightRow GetRow(Dictionary<int, FlightRow> rows, RectTransform root, int id, int index)
+        {
+            if (!rows.TryGetValue(id, out var row))
+            {
+                row = new FlightRow { index = -1 };
+                var box = Rect(root, "Flight row");
+                box.anchorMin = new Vector2(0, 1);
+                box.anchorMax = Vector2.one;
+                box.pivot = new Vector2(.5f, 1);
+                box.sizeDelta = new Vector2(0, 106);
+                row.button = MakeButton(box, "", () => session.SelectFlight(id), false, out var unused);
+                unused.enabled = false;
+                row.label = Label(Box(box, "Callsign", 10, 13, 117, 29, 0, .5f), "", 24, TextAnchor.MiddleLeft, Ink, true);
+                row.subtitle = Label(Box(box, "Aircraft state", 10, -16, 198, 23, 0, .5f), "", 15, TextAnchor.MiddleLeft, InkSoft);
+                var indicator = Right(box, 8, 12, 63, 28);
+                row.indicator = Label(indicator, "", 17, TextAnchor.MiddleRight, Moss, true);
+                rows.Add(id, row);
+            }
+            if (row.index != index)
+            {
+                ((RectTransform)row.button.transform).anchoredPosition = new Vector2(0, -index * 112);
+                row.index = index;
+            }
+            row.visible = true;
+            return row;
+        }
+
+        private static string Clock(float seconds)
+        {
+            int value = Mathf.Max(0, Mathf.FloorToInt(seconds));
+            return (value / 60).ToString("00") + ":" + (value % 60).ToString("00");
+        }
+
+        private static void Set(Text text, string value)
+        {
+            if (text.text != value) text.text = value;
+        }
+
+        private static string State(Flight f)
+        {
+            switch (f.state)
+            {
+                case FlightState.Approaching: return f.OutsideHolding ? "Holding area full" : "Approaching";
+                case FlightState.Holding: return "In holding";
+                case FlightState.LandingQueued: return "Landing queued";
+                case FlightState.Landing: return "Landing";
+                case FlightState.RunwayExit: return "Clearing runway";
+                case FlightState.AtGate: return "At gate";
+                case FlightState.TaxiIn: return "Taxi to gate";
+                case FlightState.Waiting: return "Waiting for route";
+                case FlightState.Servicing: return "Ground service";
+                case FlightState.Ready: return "Ready to depart";
+                case FlightState.TaxiOut: return "Taxi to runway";
+                case FlightState.TakeoffQueued: return "Takeoff queued";
+                case FlightState.TakingOff: return "Taking off";
+                case FlightState.Departed: return "Departed";
+                case FlightState.Diverted: return "Diverted";
+                default: return "";
+            }
+        }
+
+        private void PaintRow(Flight f, FlightRow row)
+        {
+            ((Image)row.button.targetGraphic).color = f.id == session.Selected ? ColorOf("#d5e7d9") : ColorOf("#edf1e7");
+            Set(row.label, f.Code);
+            Set(row.subtitle, (f.priorityRequest ? "PRIORITY  /  " : f.large ? "HEAVY  /  " : f.medium ? "MED  /  " : "SMALL  /  ") + State(f));
+            Set(row.indicator, f.InAir ? Clock(Mathf.Ceil(f.fuel)) : f.state == FlightState.Ready ? "READY" : "A" + f.gate);
+            row.indicator.color = f.InAir && f.fuel < 21 ? Coral : Moss;
+        }
+
+        private void FinishRows(Dictionary<int, FlightRow> rows, int count, RectTransform content, Text counter, Text empty)
+        {
+            retiredRows.Clear();
+            foreach (var pair in rows)
+            {
+                if (pair.Value.visible)
+                {
+                    pair.Value.visible = false;
+                    continue;
+                }
+                var button = pair.Value.button.gameObject;
+                button.SetActive(false);
+                UnityEngine.Object.Destroy(button);
+                retiredRows.Add(pair.Key);
+            }
+            foreach (int id in retiredRows) rows.Remove(id);
+            var size = new Vector2(0, count * 112);
+            if (content.sizeDelta != size) content.sizeDelta = size;
+            Set(counter, count.ToString());
+            empty.gameObject.SetActive(count == 0);
+        }
+
+        private void Detail(int i, string name, Action action)
+        {
+            detailActions[i] = action;
+            Set(detailLabels[i], name);
+            detailVisible[i] = true;
+        }
+
+        private void ModalAction(int i, string name, Action action)
+        {
+            modalActions[i] = action;
+            modalButtons[i].interactable = action != null;
+            Set(modalLabels[i], name);
+            modalVisible[i] = true;
+        }
+
+        public void Notice(string text)
+        {
+            hintUntil = Time.unscaledTime + 3.2f;
+            Set(hint, text);
+            hint.transform.parent.gameObject.SetActive(true);
+        }
+
+        public void Refresh()
+        {
+            var model = session.Model;
+            var data = model.Data;
+            Set(score, data.flightsHandled.ToString());
+            Set(rating, Mathf.CeilToInt(data.rating) + "%");
+            Set(budget, data.budget.ToString());
+            Set(time, Clock(data.time));
+            Set(best, "SCORE " + data.score + "   /   BEST " + Mathf.Max(session.Best, data.score));
+            best.gameObject.SetActive(Safe.rect.width > 1295 && session.Mode != AirportSession.Tool.Gate);
+            focusButton.gameObject.SetActive(session.Mode == AirportSession.Tool.Inspect && model.FindFlight(session.Selected) != null);
+            draftPanel.gameObject.SetActive(session.HasDraft && !session.Modal);
+            Set(draftText, session.DraftLabel);
+            timeIcon.sprite = AirportMap.Asset(session.Paused ? "IconPlay" : "IconPause");
+            Set(speedLabel, session.Speed + "×");
+            int inbound = 0, outbound = 0, holding = 0, runwayQueue = 0, taxiQueue = 0;
+            Flight usingRunway = null;
+            foreach (var f in data.flights)
+            {
+                if (f.OnRunway) usingRunway = f;
+                if (f.state == FlightState.Holding || f.state == FlightState.LandingQueued) holding++;
+                if (f.state == FlightState.LandingQueued || f.state == FlightState.TakeoffQueued) runwayQueue++;
+                if (f.state == FlightState.Waiting) taxiQueue++;
+                if (f.InAir)
+                {
+                    if (arrivalList.open) PaintRow(f, GetRow(arrivals, arrivalsContent, f.id, inbound));
+                    inbound++;
+                }
+                else if (f.state == FlightState.Ready || f.outbound)
+                {
+                    if (departureList.open) PaintRow(f, GetRow(departures, departuresContent, f.id, outbound));
+                    outbound++;
+                }
+            }
+            string advisory = model.EventAdvisory;
+            Set(trafficLoad, advisory.Length > 0 ? advisory : "HOLD " + holding + "/" + model.HoldingCapacity +
+                "   " + model.Growth.ToString().ToUpperInvariant() + "   RWY " + runwayQueue + "   TAXI " + taxiQueue + (model.ArrivalWave ? "   •   WAVE" : ""));
+            if (arrivalList.open) FinishRows(arrivals, inbound, arrivalsContent, arrivalsCount, arrivalsEmpty);
+            else Set(arrivalsCount, inbound.ToString());
+            if (departureList.open) FinishRows(departures, outbound, departuresContent, departuresCount, departuresEmpty);
+            else Set(departuresCount, outbound.ToString());
+            LayoutList(arrivalList, inbound);
+            LayoutList(departureList, outbound);
+            infoPanel.anchoredPosition = new Vector2(-18, -143 - departureList.root.sizeDelta.y);
+            runway.transform.parent.gameObject.SetActive(usingRunway != null || model.RunwayExitBlocked);
+            trafficLoad.transform.parent.gameObject.SetActive(session.Zoom > 1.05f || advisory.Length > 0 || model.ArrivalWave || model.CurrentBottleneck != Bottleneck.None);
+            Set(runway, usingRunway != null ? "RWY 09/27   •   " + usingRunway.Code :
+                data.time < data.runwayAvailableAt ? "RWY 09/27   •   SEPARATION" :
+                model.RunwayExitBlocked ? "RWY 09/27   •   EXIT OCCUPIED" : "RWY 09/27   •   CLEAR");
+            for (int i = 0; i < operations.Length; i++)
+            {
+                bool selected = i == (int)session.Mode;
+                ((Image)operations[i].targetGraphic).color = selected ? ColorOf("#ede8d3") : ColorOf("#466761");
+                toolCaptions[i].color = toolIcons[i].color = selected ? Ink : White;
+            }
+            gateKind.transform.parent.gameObject.SetActive(session.Mode == AirportSession.Tool.Gate);
+            Set(gateKind, (session.LargeGate ? "LARGE   " : session.MediumGate ? "MEDIUM   " : "SMALL   ") + model.GateCost(session.MediumGate, session.LargeGate));
+            status.transform.parent.gameObject.SetActive(!session.HasDraft);
+            if (Time.unscaledTime >= hintUntil || session.HasDraft) hint.transform.parent.gameObject.SetActive(false);
+            string fallback = session.Mode == AirportSession.Tool.Build ? "Drag on the grid to connect a taxiway" :
+                session.Mode == AirportSession.Tool.Gate ? "Tap a connected endpoint below the taxi spine" :
+                session.Mode == AirportSession.Tool.Remove ? "Tap an unreserved taxiway to remove it" :
+                data.time == 0 ? "Select an arrival, then tap a free gate" :
+                !data.automatic && data.flightsHandled == 1 ? "AUTO DISPATCH UNLOCKED  •  Menu → Control" :
+                model.ArrivalWave ? "ARRIVAL WAVE  •  More flights are approaching" :
+                model.Log.Count > 0 ? model.Log[0] : "";
+            Set(status, model.Deadlock.Count > 0 ? model.DeadlockDetail + "  •  Add a bypass at the red segment" :
+                model.HasDisconnectedTraffic ? "TAXI ROUTE LOST  •  Reconnect the stranded aircraft" :
+                model.CurrentBottleneck == Bottleneck.Taxiways ? "TAXI DELAYS  •  Clear junctions or shorten taxi routes" :
+                model.CurrentBottleneck == Bottleneck.Runway ? "RUNWAY QUEUE  •  Review arrival and departure priority" :
+                model.CurrentBottleneck == Bottleneck.Gates ? "GATE SHORTAGE  •  Check size, service and turnaround" :
+                model.CurrentBottleneck == Bottleneck.Holding ? "HOLDING FULL  •  Aircraft are waiting outside the pattern" : fallback);
+            status.color = model.Deadlock.Count > 0 ? ColorOf("#924f3e") : Ink;
+            Array.Clear(detailVisible, 0, detailVisible.Length);
+            PaintDetail(model);
+            CommitVisibility(detail, detailVisible);
+            Array.Clear(modalVisible, 0, modalVisible.Length);
+            PaintModal(model);
+            CommitVisibility(modalButtons, modalVisible);
+        }
+
+        private static void LayoutList(FlightList list, int flights)
+        {
+            list.area.gameObject.SetActive(list.open);
+            list.root.sizeDelta = new Vector2(250, list.open ? 124 + Mathf.Clamp(flights * 112, 35, 160) : 116);
+            Set(list.heading, "     " + list.title + (list.open ? "  −" : "  +"));
+        }
+
+        public void BuildPreview(Vector2 screen, string content)
+        {
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(Safe, screen, null, out var local)) return;
+            Rect bounds = Safe.rect;
+            local.x = Mathf.Clamp(local.x, bounds.xMin + 150, bounds.xMax - 150);
+            local.y = Mathf.Clamp(local.y + 116, bounds.yMin + 30, bounds.yMax - 32);
+            buildBubble.anchoredPosition = local;
+            Set(bubbleText, content);
+            buildBubble.gameObject.SetActive(true);
+        }
+
+        public void HideBuildPreview() => buildBubble.gameObject.SetActive(false);
+
+        public void Highlight(string copy)
+        {
+            highlightStart = Time.unscaledTime;
+            Set(highlight, copy);
+        }
+
+        public void ShowCompletion(int earned)
+        {
+            pointsStart = Time.unscaledTime;
+            Set(points, earned > 0 ? "+" + earned + "  ·  FLIGHT CLEAR" : "FLIGHT CLEAR");
+        }
+
+        public void Animate()
+        {
+            if (session.Sound) trafficLoad.color = Color.Lerp(Ink, Coral, session.Sound.Tension);
+            float moment = Time.unscaledTime - highlightStart;
+            highlightFade.alpha = Mathf.Clamp01(moment * 4.2f) * Mathf.Clamp01((3.4f - moment) * 1.7f);
+            float age = Time.unscaledTime - pointsStart;
+            pointsFade.alpha = Mathf.Clamp01(age * 8) * Mathf.Clamp01((1.9f - age) * 2.7f);
+            ((RectTransform)points.transform.parent).anchoredPosition = new Vector2(0, -116 + Mathf.Clamp01(age) * 14);
+            if (modalWasOpen) modalFade.alpha = Mathf.MoveTowards(modalFade.alpha, 1, Time.unscaledDeltaTime * 8);
+        }
+
+        private static void CommitVisibility(Button[] buttons, bool[] visible)
+        {
+            for (int i = 0; i < buttons.Length; i++)
+                if (buttons[i].gameObject.activeSelf != visible[i]) buttons[i].gameObject.SetActive(visible[i]);
+        }
+
+        private void PaintDetail(AirportModel model)
+        {
+            var flight = model.FindFlight(session.Selected);
+            var gate = model.FindGate(session.SelectedGate);
+            var taxiway = model.FindTaxiway(session.SelectedEdge);
+            bool open = flight != null || gate != null || taxiway != null;
+            infoPanel.gameObject.SetActive(open);
+            if (!open) return;
+            if (flight != null)
+            {
+                Set(selection, flight.Code + "  /  " + State(flight));
+                if (flight.state == FlightState.Holding)
+                {
+                    int i = 0;
+                    foreach (var target in model.Data.gates)
+                    {
+                        if (!model.CanAssign(flight, target)) continue;
+                        int id = target.id;
+                        Detail(i++, target.Code, () => session.SelectGate(id));
+                        if (i == detail.Length) break;
+                    }
+                    if (i == 0) Set(selection, flight.Code + "  /  No gate ready");
+                }
+                if (flight.state == FlightState.Ready)
+                    Detail(0, "CLEAR\nTAKEOFF", () => session.ClearDeparture(flight.id));
+                if (flight.state == FlightState.Servicing)
+                    Set(selection, flight.Code + "  /  " + ServiceStatus(flight, model));
+            }
+            else if (gate != null)
+            {
+                var occupant = model.FindFlight(gate.owner);
+                Set(selection, gate.Code + "  /  " + (occupant != null ? (occupant.state == FlightState.Servicing ? ServiceStatus(occupant, model) : State(occupant)) : model.GateConnected(gate) ? "Available" : "Disconnected"));
+                if (occupant?.state == FlightState.Ready)
+                    Detail(0, "CLEAR\nTAKEOFF", () => session.ClearDeparture(occupant.id));
+            }
+            else
+            {
+                Set(selection, "Taxiway direction");
+                Detail(0, "TWO WAY", () => session.EditDirection(0));
+                Detail(1, DirectionLabel(taxiway.a, taxiway.b), () => session.EditDirection(1));
+                Detail(2, DirectionLabel(taxiway.b, taxiway.a), () => session.EditDirection(2));
+                Detail(3, "REMOVE", () => session.EditDirection(-1));
+            }
+        }
+
+        private static string DirectionLabel(int from, int to)
+        {
+            if (AirportModel.X(from) != AirportModel.X(to))
+                return AirportModel.X(from) < AirportModel.X(to) ? "EAST →" : "← WEST";
+            return AirportModel.Y(from) < AirportModel.Y(to) ? "NORTH ↑" : "SOUTH ↓";
+        }
+
+        private static string RewardLabel(RewardOption option) => option switch
+        {
+            RewardOption.Gates => "GATE EXPANSION   /   " + AirportBalance.AirportGateCredits + " CONSTRUCTION CREDITS",
+            RewardOption.Taxiways => "TAXIWAY WORKS   /   +" + AirportBalance.TaxiwayGrant + " BUILD RESOURCES",
+            RewardOption.Service => "GROUND SERVICE   /   " + Mathf.RoundToInt((1 - AirportBalance.ServiceUpgradeFactor) * 100f) + "% SHORTER SERVICE",
+            RewardOption.Holding => "HOLDING CAPACITY   /   +1 AIRCRAFT SLOT",
+            _ => "RUNWAY UPGRADE   /   " + AirportBalance.RunwayUpgradeStep.ToString("0.00") + "s SHORTER SEPARATION"
+        };
+
+        private static string ServiceStatus(Flight flight, AirportModel model)
+        {
+            float total = model.ServiceDuration(flight);
+            int percent = Mathf.FloorToInt(Mathf.Clamp01(flight.age / total) * 100);
+            return "SERVICE " + percent + "%\n" + Clock(Mathf.Ceil(total - flight.age)) + " remaining";
+        }
+
+        private static string TrafficLine(string label, TrafficReading sample)
+        {
+            float occupied = sample.Time > 0 ? sample.RunwaySeconds / sample.Time * 100f : 0;
+            return $"{label}: {sample.Flights} flights · {sample.Legs} taxi legs · {sample.BlockedSeconds:0}s waiting · {occupied:0}% runway · {sample.Searches} searches";
+        }
+
+        private void PaintTraffic(AirportModel model)
+        {
+            var study = session.TrafficStudy;
+            Set(modalHeading, "Traffic measurements");
+            string body = study.Baseline.HasValue
+                ? TrafficLine("Before", study.Baseline.Value)
+                : "Capture a 60-second baseline, then edit the layout and repeat.";
+            if (study.Comparison.HasValue) body += "\n" + TrafficLine("After", study.Comparison.Value);
+            if (study.Measuring) body += "\n" + Mathf.CeilToInt(study.Remaining(model.ReadTraffic())) + " simulation seconds left. Resume to continue.";
+            Set(modalBody, body);
+            ModalAction(0, study.Measuring ? "SAMPLING" : study.Comparison.HasValue ? "START A NEW BASELINE" :
+                study.Baseline.HasValue ? "MEASURE AFTER CHANGES" : "MEASURE BASELINE", study.Measuring ? null : (Action)session.StartTrafficSample);
+            ModalAction(1, "BACK", () => session.ShowTraffic(false));
+            ModalAction(2, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
+        }
+
+        private void PaintModal(AirportModel model)
+        {
+            modalRoot.gameObject.SetActive(session.Modal);
+            if (session.Modal && !modalWasOpen && Application.isPlaying) modalFade.alpha = 0;
+            modalWasOpen = session.Modal;
+            if (!session.Modal) return;
+            if (session.Welcome || session.PauseMenu)
+            {
+                modalCard.sizeDelta = new Vector2(620, 415);
+                modalHeading.fontSize = session.Welcome ? 45 : 35;
+                Set(modalHeading, session.Welcome ? "AIRPORT FLOW" : "Operations paused");
+                Set(modalBody, session.Welcome ? "Keep the airport moving." :
+                    "Review the airfield or resume when you’re ready.");
+                ModalAction(0, session.Welcome ? "ENTER THE AIRFIELD" : "RESUME", session.LeaveIntro);
+                ModalAction(1, session.Welcome ? "CONTROL ROOM" : "PLAN WHILE PAUSED", session.SecondaryIntro);
+                return;
+            }
+            modalHeading.fontSize = 35;
+            modalCard.sizeDelta = new Vector2(620, model.Ended || model.Data.reward || session.ConfirmRestart || session.TrafficMenu ? 630 : 741);
+            if (model.Ended)
+            {
+                Set(modalHeading, "Operations closed");
+                Set(modalBody, model.EndReason + "\n" + model.Data.flightsHandled + " handled  /  " + model.Data.passengers + " passengers  /  " + model.Data.score + " points");
+                ModalAction(0, "PLAY AGAIN", session.Restart);
+                return;
+            }
+            if (model.Data.reward)
+            {
+                Set(modalHeading, "Expand the airfield");
+                Set(modalBody, model.Data.flightsHandled + " flights handled. Choose an operating reward.");
+                var options = model.RewardChoices();
+                for (int i = 0; i < options.Count; i++)
+                {
+                    var option = options[i];
+                    ModalAction(i, RewardLabel(option), () => session.Claim(option));
+                }
+                return;
+            }
+            if (session.ConfirmRestart)
+            {
+                Set(modalHeading, "Start a new airfield?");
+                Set(modalBody, session.SiteHint + "\nStarting replaces the saved airport.");
+                ModalAction(0, "START  " + session.NextSite.ToString().ToUpperInvariant(), session.Restart);
+                ModalAction(1, "CHANGE AIRPORT   /   " + session.NextSite.ToString().ToUpperInvariant(), session.CycleSite);
+                ModalAction(2, "CANCEL", () => session.ShowMenu(true));
+                return;
+            }
+            if (session.AudioMenu && session.Sound)
+            {
+                Set(modalHeading, "Sound & haptics");
+                Set(modalBody, "Choose what you hear at the airfield.");
+                ModalAction(0, "MUSIC   /   " + (session.Sound.Music ? "ON" : "OFF"),
+                    () => { session.Sound.ToggleMusic(); Refresh(); });
+                ModalAction(1, "AMBIENCE   /   " + (session.Sound.Ambience ? "ON" : "OFF"),
+                    () => { session.Sound.ToggleAmbience(); Refresh(); });
+                ModalAction(2, "SOUND EFFECTS   /   " + (session.Sound.Effects ? "ON" : "OFF"),
+                    () => { session.Sound.ToggleEffects(); Refresh(); });
+                ModalAction(3, "HAPTICS   /   " + (session.Haptics ? "ON" : "OFF"), session.SetHaptics);
+                ModalAction(4, "BACK", () => session.ShowAudio(false));
+                return;
+            }
+            if (session.TrafficMenu)
+            {
+                PaintTraffic(model);
+                return;
+            }
+            if (session.ControlMenu)
+            {
+                Set(modalHeading, "Control policies");
+                string strategy = model.Data.gatePolicy == GatePolicy.ProtectMedium
+                    ? "Protect the last medium stand for larger aircraft."
+                    : "Match stands by predicted taxi time, including congestion.";
+                Set(modalBody, "Auto dispatch assigns arrivals and clears serviced flights.\n" + strategy);
+                ModalAction(0, model.AutomationUnlocked ? "AUTO DISPATCH   /   " + (model.Data.automatic ? "ON" : "OFF") :
+                    "AUTO DISPATCH   /   HANDLE ONE FLIGHT TO UNLOCK", model.AutomationUnlocked ? (Action)session.ToggleAutomation : null);
+                ModalAction(1, "RUNWAY PRIORITY   /   " + model.Data.policy.ToString().ToUpperInvariant(), session.CyclePolicy);
+                ModalAction(2, "GATE POLICY   /   " + (model.Data.gatePolicy == GatePolicy.ProtectMedium ? "PROTECT MEDIUM" : "QUICK TURNAROUND"), session.CycleGatePolicy);
+                ModalAction(3, "FRAME RATE   /   " + (session.Prefer30 ? "30 FPS" :
+                    session.FrameTarget == 30 ? "60 FPS · COOLING AT 30" : "60 FPS"), session.ToggleFrameRate);
+                ModalAction(4, "BACK", () => session.ShowControls(false));
+                return;
+            }
+            Set(modalHeading, "AIRPORT FLOW");
+            Set(modalBody, model.Data.site + "  /  " + model.Growth + "\n" + model.SiteDescription);
+            ModalAction(0, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
+            ModalAction(1, "CONTROL POLICIES", () => session.ShowControls(true));
+            ModalAction(2, "SOUND & HAPTICS", () => session.ShowAudio(true));
+            ModalAction(3, "TRAFFIC MEASUREMENTS", () => session.ShowTraffic(true));
+            ModalAction(4, "NEW GAME", session.AskRestart);
+        }
+    }
+}
