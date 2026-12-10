@@ -15,7 +15,7 @@ namespace AirportFlow
     {
         public int id, gate, node = -1, next = -1;
         public bool medium, large, outbound, priorityRequest, auxiliaryDeparture;
-        public float serviceDuration;
+        public float serviceDuration, autoReassignAt;
         public int bufferNodePlusOne, tailNodePlusOne;
         public float tailUntil, holdingEnteredAt, approachAgeAtHolding;
         internal int routeRevision = -1;
@@ -334,6 +334,24 @@ namespace AirportFlow
             Transition(flight, FlightState.LandingQueued);
             Emit(flight.Code + " assigned to " + GateLabel(gate) + ".");
             Cue?.Invoke(AirportCue.Gate);
+            return true;
+        }
+
+        public bool CancelLanding(int id)
+        {
+            var flight = FindFlight(id);
+            if (Ended || flight == null || flight.state != FlightState.LandingQueued) return false;
+            var gate = FindGate(flight.gate);
+            if (gate == null || gate.owner != flight.id) return false;
+
+            gate.owner = 0;
+            flight.gate = 0;
+            flight.route.Clear();
+            flight.routeRevision = -1;
+            flight.replanAt = 0;
+            flight.autoReassignAt = Data.time + 8f;
+            Transition(flight, FlightState.Holding);
+            Emit(flight.Code + " returned to holding.");
             return true;
         }
 
@@ -800,7 +818,7 @@ namespace AirportFlow
             foreach (var flight in data.flights)
             {
                 if (flight == null || (flight.large && !flight.medium) || flight.id < 1 || flight.id >= data.nextId || flights.ContainsKey(flight.id) ||
-                    !Enum.IsDefined(typeof(FlightState), flight.state) || !Finite(flight.serviceDuration) || flight.route == null ||
+                    !Enum.IsDefined(typeof(FlightState), flight.state) || !Finite(flight.autoReassignAt) || !Finite(flight.serviceDuration) || flight.route == null ||
                     flight.route.Count > Nodes || !Finite(flight.age) || !Finite(flight.fuel) ||
                     !Finite(flight.progress) || flight.progress > 1 || !Finite(flight.waiting) || !Finite(flight.readyAt) ||
                     !Finite(flight.holdingLimit) || !Finite(flight.taxiSeconds) || flight.fuel > flight.FuelCapacity ||

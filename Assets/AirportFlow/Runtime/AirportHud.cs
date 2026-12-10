@@ -27,7 +27,13 @@ namespace AirportFlow
         private readonly Image timeIcon;
         private readonly Button focusButton, facilityButton;
         private readonly Text auxiliaryStatus;
-        private readonly RectTransform draftPanel, buildBubble;
+        private readonly RectTransform draftPanel, buildBubble, actionCard, gateToast;
+        private readonly Text actionTitle, actionButtonText, gateToastText;
+        private readonly Button actionButton, auxiliaryButton;
+        private readonly Image gateToastBackground;
+        private int actionFlight, toastGateNode;
+        private FlightState actionState;
+        private float gateToastUntil;
         private readonly Text draftText, bubbleText;
         private readonly CanvasGroup modalFade, pointsFade, highlightFade;
         private readonly Text highlight, stageTitle, stageProgress;
@@ -206,6 +212,23 @@ namespace AirportFlow
             highlightFade = highlightPod.gameObject.AddComponent<CanvasGroup>();
             highlightFade.alpha = 0;
             highlightFade.blocksRaycasts = false;
+            actionCard = Box(operationHud, "Aircraft action", 0, 0, 345, 169, .5f, .5f);
+            Panel(actionCard, Chrome, false, 15);
+            var actionHeader = Box(actionCard, "Aircraft action heading", 0, -10, 325, 39, .5f, 1);
+            actionHeader.pivot = new Vector2(.5f, 1);
+            actionTitle = Label(actionHeader, "", 17, TextAnchor.MiddleCenter, White, true);
+            var primary = Rect(actionCard, "Primary aircraft action", Vector2.zero, new Vector2(1, 0),
+                new Vector2(8, 8), new Vector2(-8, 118));
+            actionButton = MakeButton(primary, "", RunAircraftAction, false, out actionButtonText);
+            var other = Rect(actionCard, "Use secondary runway", new Vector2(.5f, 0), new Vector2(1, 0),
+                new Vector2(4, 8), new Vector2(-8, 118));
+            auxiliaryButton = MakeButton(other, "TAKEOFF 27L", () => session.ClearDeparture(actionFlight, true), true, out _);
+            actionCard.gameObject.SetActive(false);
+            gateToast = Box(operationHud, "Gate feedback", 0, 0, 345, 56, .5f, .5f);
+            gateToastBackground = Panel(gateToast, Slate, false, 12);
+            gateToastText = Label(gateToast, "", 17, TextAnchor.MiddleCenter, White, true);
+            gateToast.gameObject.SetActive(false);
+
             homeRoot = Rect(Safe, "Main menu");
             Panel(homeRoot, new Color32(22, 34, 49, 92), true, 0);
             var homeCard = Box(homeRoot, "Main menu panel", 42, 0, 600, 690, 0, .5f);
@@ -430,7 +453,7 @@ namespace AirportFlow
                 box.anchorMax = Vector2.one;
                 box.pivot = new Vector2(.5f, 1);
                 box.sizeDelta = new Vector2(0, 106);
-                row.button = MakeButton(box, "", () => session.SelectFlight(id), false, out var unused);
+                row.button = MakeButton(box, "", () => session.SelectFlightFromList(id), false, out var unused);
                 unused.enabled = false;
                 row.label = Label(Box(box, "Callsign", 10, 13, 117, 29, 0, .5f), "", 24, TextAnchor.MiddleLeft, Ink, true);
                 row.subtitle = Label(Box(box, "Aircraft state", 10, -16, 198, 23, 0, .5f), "", 15, TextAnchor.MiddleLeft, InkSoft);
@@ -626,6 +649,7 @@ namespace AirportFlow
                 model.CurrentBottleneck == Bottleneck.Holding ? "HOLDING FULL  •  Aircraft are waiting outside the pattern" : fallback);
             status.color = model.Deadlock.Count > 0 ? ColorOf("#8e4637") : Ink;
             Array.Clear(detailVisible, 0, detailVisible.Length);
+            PaintAircraftAction(model);
             PaintDetail(model);
             CommitVisibility(detail, detailVisible);
             RefreshOverlay(model);
@@ -721,6 +745,7 @@ namespace AirportFlow
             pointsFade.alpha = Mathf.Clamp01(age * 8) * Mathf.Clamp01((1.9f - age) * 2.7f);
             ((RectTransform)points.transform.parent).anchoredPosition = new Vector2(0, -116 + Mathf.Clamp01(age) * 14);
             if (modalWasOpen) modalFade.alpha = Mathf.MoveTowards(modalFade.alpha, 1, Time.unscaledDeltaTime * 8);
+            UpdateAircraftAnchors();
         }
 
         private static void CommitVisibility(Button[] buttons, bool[] visible)
@@ -729,38 +754,127 @@ namespace AirportFlow
                 if (buttons[i].gameObject.activeSelf != visible[i]) buttons[i].gameObject.SetActive(visible[i]);
         }
 
+        private static bool HasMapAction(Flight flight) => flight != null &&
+            (flight.state == FlightState.Ready || flight.state == FlightState.Servicing ||
+            flight.state == FlightState.AtGate || flight.state == FlightState.LandingQueued);
+
+        private void PaintAircraftAction(AirportModel model)
+        {
+            var flight = model.FindFlight(session.Selected);
+            if (session.Modal || session.Mode != AirportSession.Tool.Inspect || !HasMapAction(flight))
+            {
+                actionCard.gameObject.SetActive(false);
+                actionFlight = 0;
+                return;
+            }
+            actionFlight = flight.id;
+            actionState = flight.state;
+            bool ready = actionState == FlightState.Ready;
+            bool queued = actionState == FlightState.LandingQueued;
+            bool offerSecondary = ready && model.CanUseAuxiliaryRunway(flight.node);
+            actionCard.sizeDelta = new Vector2(345, ready || queued ? 169 : 60);
+            actionButton.gameObject.SetActive(ready || queued);
+            auxiliaryButton.gameObject.SetActive(offerSecondary);
+            var wide = (RectTransform)actionButton.transform;
+            wide.anchorMax = new Vector2(offerSecondary ? .5f : 1, 0);
+            wide.offsetMax = new Vector2(offerSecondary ? -4 : -8, 118);
+            if (queued)
+            {
+                var gate = model.FindGate(flight.gate);
+                Set(actionTitle, flight.Code + "  ·  " + model.GateLabel(gate) + " RESERVED");
+                Set(actionButtonText, "CANCEL ASSIGNMENT");
+            }
+            else if (ready)
+            {
+                Set(actionTitle, flight.Code + "  ·  READY");
+                Set(actionButtonText, offerSecondary ? "AUTO RUNWAY" : "CLEAR TAKEOFF");
+            }
+            else Set(actionTitle, flight.Code + "  ·  " + (actionState == FlightState.Servicing ?
+                ServiceStatus(flight, model) : "AT GATE"));
+            actionCard.gameObject.SetActive(true);
+            PositionAircraftAction(flight);
+        }
+
+        private void RunAircraftAction()
+        {
+            if (actionState == FlightState.LandingQueued) session.CancelLanding(actionFlight);
+            else if (actionState == FlightState.Ready) session.ClearDeparture(actionFlight);
+        }
+
+        internal void GateFeedback(int node, string message, bool accepted)
+        {
+            toastGateNode = node;
+            gateToastUntil = Time.unscaledTime + 2.5f;
+            gateToastBackground.color = accepted ? Slate : ColorOf("#8e4637");
+            Set(gateToastText, message);
+            gateToast.gameObject.SetActive(true);
+            PlaceAirfieldOverlay(gateToast, AirportMap.Position(node), -77);
+        }
+
+        private void PositionAircraftAction(Flight flight) =>
+            PlaceAirfieldOverlay(actionCard, session.AircraftActionAnchor(flight), actionCard.rect.height * .5f + 52);
+
+        private void PlaceAirfieldOverlay(RectTransform overlay, Vector3 world, float lift)
+        {
+            var screen = session.airportCamera.WorldToScreenPoint(world);
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(Safe, screen, null, out var local)) return;
+            Rect bounds = Safe.rect;
+            float halfWidth = overlay.rect.width * .5f, halfHeight = overlay.rect.height * .5f;
+            local.x = Mathf.Clamp(local.x, bounds.xMin + halfWidth + 14, bounds.xMax - halfWidth - 14);
+            local.y = Mathf.Clamp(local.y + lift, bounds.yMin + halfHeight + 132, bounds.yMax - halfHeight - 124);
+            if ((overlay.anchoredPosition - local).sqrMagnitude > .16f) overlay.anchoredPosition = local;
+        }
+
+        private void UpdateAircraftAnchors()
+        {
+            if (session.Modal)
+            {
+                actionCard.gameObject.SetActive(false);
+                gateToast.gameObject.SetActive(false);
+                return;
+            }
+            if (actionCard.gameObject.activeSelf)
+            {
+                var flight = session.Model.FindFlight(actionFlight);
+                if (flight != null && flight.state == actionState) PositionAircraftAction(flight);
+                else actionCard.gameObject.SetActive(false);
+            }
+            if (gateToast.gameObject.activeSelf)
+            {
+                if (Time.unscaledTime >= gateToastUntil) gateToast.gameObject.SetActive(false);
+                else PlaceAirfieldOverlay(gateToast, AirportMap.Position(toastGateNode), -77);
+            }
+        }
+
         private void PaintDetail(AirportModel model)
         {
             var flight = model.FindFlight(session.Selected);
             var gate = model.FindGate(session.SelectedGate);
             var taxiway = model.FindTaxiway(session.SelectedEdge);
-            bool open = flight != null || gate != null || taxiway != null;
+            bool open = (flight != null || gate != null || taxiway != null) && !HasMapAction(flight);
             infoPanel.gameObject.SetActive(open);
             if (!open) return;
+            infoPanel.sizeDelta = new Vector2(250, taxiway == null ? 88 : 290);
             if (flight != null)
             {
-                Set(selection, flight.Code + "  /  " + State(flight));
+                string status = State(flight);
                 if (flight.state == FlightState.Holding)
                 {
-                    int i = 0;
+                    status = "No gate ready";
                     foreach (var target in model.Data.gates)
                     {
                         if (!model.CanAssign(flight, target)) continue;
-                        int id = target.id;
-                        Detail(i++, model.GateLabel(target), () => session.SelectGate(id));
-                        if (i == detail.Length) break;
+                        status = "Tap a lit gate";
+                        break;
                     }
-                    if (i == 0) Set(selection, flight.Code + "  /  No gate ready");
                 }
-                if (flight.state == FlightState.Ready) PaintDepartureActions(model, flight);
-                if (flight.state == FlightState.Servicing)
-                    Set(selection, flight.Code + "  /  " + ServiceStatus(flight, model));
+                Set(selection, flight.Code + "  /  " + status);
             }
             else if (gate != null)
             {
                 var occupant = model.FindFlight(gate.owner);
-                Set(selection, model.GateLabel(gate) + "  /  " + (occupant != null ? (occupant.state == FlightState.Servicing ? ServiceStatus(occupant, model) : State(occupant)) : model.GateConnected(gate) ? "Available" : "Disconnected"));
-                if (occupant?.state == FlightState.Ready) PaintDepartureActions(model, occupant);
+                Set(selection, model.GateLabel(gate) + "  /  " + (occupant != null ? State(occupant) :
+                    model.GateConnected(gate) ? "Available" : "Disconnected"));
             }
             else
             {
@@ -770,13 +884,6 @@ namespace AirportFlow
                 Detail(2, DirectionLabel(taxiway.b, taxiway.a), () => session.EditDirection(2));
                 Detail(3, "REMOVE", () => session.EditDirection(-1));
             }
-        }
-
-        private void PaintDepartureActions(AirportModel model, Flight flight)
-        {
-            bool auxiliary = model.CanUseAuxiliaryRunway(flight.node);
-            Detail(0, auxiliary ? "AUTO\nRUNWAY" : "CLEAR\nTAKEOFF", () => session.ClearDeparture(flight.id));
-            if (auxiliary) Detail(1, "TAKEOFF\n27L", () => session.ClearDeparture(flight.id, true));
         }
 
         private static string DirectionLabel(int from, int to)

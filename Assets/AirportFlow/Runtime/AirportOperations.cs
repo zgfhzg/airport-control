@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 namespace AirportFlow
 {
+    internal enum GateAssignmentBlock { None, Unavailable, WaitForHolding, InUse, TooSmall, Disconnected }
     public sealed partial class AirportModel
     {
         private static readonly RewardOption[,] rewardRotation =
@@ -121,7 +122,7 @@ namespace AirportFlow
             int mediumWaiting = 0;
             foreach (var flight in Data.flights)
             {
-                if (flight.state == FlightState.Holding) pendingArrivals.Add(flight);
+                if (flight.state == FlightState.Holding && Data.time >= flight.autoReassignAt) pendingArrivals.Add(flight);
                 if (flight.medium && (flight.state == FlightState.Holding || flight.state == FlightState.Approaching))
                     mediumWaiting++;
             }
@@ -136,9 +137,16 @@ namespace AirportFlow
         private static bool Compatible(Flight flight, Gate gate) =>
             (!flight.medium || gate.medium) && (!flight.large || gate.large);
 
-        public bool CanAssign(Flight flight, Gate gate) =>
-            flight != null && flight.state == FlightState.Holding && gate != null && gate.owner == 0 &&
-            Compatible(flight, gate) && GateConnected(gate);
+        public bool CanAssign(Flight flight, Gate gate) => AssignmentBlock(flight, gate) == GateAssignmentBlock.None;
+
+        internal GateAssignmentBlock AssignmentBlock(Flight flight, Gate gate)
+        {
+            if (flight == null || gate == null) return GateAssignmentBlock.Unavailable;
+            if (flight.state != FlightState.Holding) return GateAssignmentBlock.WaitForHolding;
+            if (gate.owner != 0) return GateAssignmentBlock.InUse;
+            if (!Compatible(flight, gate)) return GateAssignmentBlock.TooSmall;
+            return GateConnected(gate) ? GateAssignmentBlock.None : GateAssignmentBlock.Disconnected;
+        }
 
         private Gate PickGate(Flight flight, int mediumWaiting)
         {

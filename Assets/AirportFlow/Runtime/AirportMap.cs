@@ -14,6 +14,7 @@ namespace AirportFlow
         private readonly List<SpriteRenderer> tiles = new List<SpriteRenderer>();
         private readonly List<SpriteRenderer> runwayHolds = new List<SpriteRenderer>(2);
         private readonly List<SpriteRenderer> arrows = new List<SpriteRenderer>();
+        private readonly List<SpriteRenderer> assignableGates = new List<SpriteRenderer>();
         private readonly List<SpriteRenderer> pads = new List<SpriteRenderer>();
         private readonly List<SpriteRenderer> preview = new List<SpriteRenderer>();
         private readonly List<SpriteRenderer> grid = new List<SpriteRenderer>();
@@ -151,7 +152,7 @@ namespace AirportFlow
 
         private void PaintGround(AirportModel model, bool layoutChanged)
         {
-            int tileId = 0, arrowsUsed = 0, holdsUsed = 0;
+            int tileId = 0, arrowsUsed = 0, holdsUsed = 0, eligibleGates = 0;
             selectedRouteEdges.Clear();
             var selected = model.FindFlight(session.Selected);
             if (selected != null)
@@ -201,6 +202,7 @@ namespace AirportFlow
                 HideFrom(runwayHolds, holdsUsed);
                 PaintFacilities(model);
             }
+            bool assigning = !session.Modal && session.Mode == AirportSession.Tool.Inspect && selected?.state == FlightState.Holding;
             for (int i = 0; i < model.Data.gates.Count; i++)
             {
                 var gate = model.Data.gates[i];
@@ -219,7 +221,15 @@ namespace AirportFlow
                 var tone = Reveal(-gate.id, flight?.state == FlightState.Ready ? AirportHud.ColorOf("#dcf3c9") :
                     gate.owner != 0 ? AirportHud.ColorOf("#f5db98") : Color.white);
                 if (pad.color != tone) pad.color = tone;
+                if (assigning && model.CanAssign(selected, gate))
+                {
+                    var guide = Acquire(assignableGates, eligibleGates++, null, "Available gate", Shape("status ring", true), 6);
+                    guide.transform.localPosition = Position(gate.node);
+                    guide.transform.localScale = pad.transform.localScale * .94f;
+                    guide.color = AirportHud.ColorOf("#a5f4ce");
+                }
             }
+            HideFrom(assignableGates, eligibleGates);
             if (layoutChanged)
             {
                 HideFrom(pads, model.Data.gates.Count);
@@ -409,7 +419,7 @@ namespace AirportFlow
             return Vector3.Lerp(from, to, flight.progress);
         }
 
-        public Flight FlightNear(Vector3 point)
+        public Flight FlightNear(Vector3 point, Vector2 screen)
         {
             Flight nearest = null;
             float distance = Mathf.Clamp(session.airportCamera.orthographicSize * .105f, .36f, .88f);
@@ -420,10 +430,14 @@ namespace AirportFlow
                 nearest = flight;
                 distance = next;
             }
-            return nearest;
+            if (nearest != null) return nearest;
+            foreach (var flight in session.Model.Data.flights)
+                if (aircraft.TryGetValue(flight.id, out var view) && view.tagRect.gameObject.activeInHierarchy &&
+                    RectTransformUtility.RectangleContainsScreenPoint(view.tagRect, screen)) return flight;
+            return null;
         }
 
-        public Gate GateNear(Vector3 point)
+        public Gate GateNear(Vector3 point, Vector2 screen)
         {
             Gate nearest = null;
             float distance = Mathf.Clamp(session.airportCamera.orthographicSize * .102f, .37f, .86f);
@@ -434,7 +448,14 @@ namespace AirportFlow
                 nearest = gate;
                 distance = current;
             }
-            return nearest;
+            if (nearest != null) return nearest;
+            for (int i = 0; i < gateLabels.Count && i < session.Model.Data.gates.Count; i++)
+            {
+                var label = (RectTransform)gateLabels[i].transform.parent;
+                if (label.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(label, screen))
+                    return session.Model.Data.gates[i];
+            }
+            return null;
         }
 
         public int EdgeNear(Vector3 point)

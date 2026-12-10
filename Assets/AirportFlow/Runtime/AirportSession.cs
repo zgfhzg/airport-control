@@ -342,7 +342,14 @@ namespace AirportFlow
         {
             var flight = Model.FindFlight(Selected);
             if (flight == null) return;
-            var point = AirportMap.FlightPosition(flight, Model.Data.time, out _);
+            FocusMapPoint(AirportMap.FlightPosition(flight, Model.Data.time, out _));
+        }
+
+        internal Vector3 AircraftActionAnchor(Flight flight) => flight.state == FlightState.LandingQueued ?
+            AirportMap.Position(Model.FindGate(flight.gate).node) : AirportMap.FlightPosition(flight, Model.Data.time, out _);
+
+        private void FocusMapPoint(Vector3 point)
+        {
             targetSize = Mathf.Min(targetSize, fittedSize / 1.7f);
             targetPosition = new Vector3(point.x, point.y, -10) - SafeCenterOffset(targetSize);
             ClampCamera();
@@ -516,15 +523,16 @@ namespace AirportFlow
             start = last = point;
             Vector3 world = WorldOnScreen(point);
             startNode = Snap(world);
-            var flight = map.FlightNear(world);
+            var flight = map.FlightNear(world, point);
             startFlight = flight != null && flight.state == FlightState.Holding ? flight.id : 0;
-            canPan = flight == null && map.GateNear(world) == null && map.EdgeNear(world) < 0;
+            canPan = flight == null && map.GateNear(world, point) == null && map.EdgeNear(world) < 0;
         }
 
         private void MoveGesture(Vector2 point)
         {
             if (!tracking) return;
             if (!moved && Vector2.Distance(start, point) < Mathf.Max(8, Screen.height * .012f)) return;
+            bool dragStarted = !moved;
             moved = true;
             if (Mode == Tool.Build)
             {
@@ -535,7 +543,11 @@ namespace AirportFlow
                     "Taxiway · " + cost);
 
             }
-            else if (Mode == Tool.Inspect && canPan) Pan(last, point);
+            else if (Mode == Tool.Inspect)
+            {
+                if (dragStarted && startFlight != 0) SelectFlight(startFlight);
+                else if (canPan) Pan(last, point);
+            }
             last = point;
         }
 
@@ -565,19 +577,19 @@ namespace AirportFlow
             }
             if (Mode == Tool.Inspect)
             {
-                var gateAt = map.GateNear(world);
-                var flightAt = map.FlightNear(world);
-                var selected = Model.FindFlight(Selected);
-                if (moved && gateAt != null && Model.FindFlight(startFlight) is Flight dragged && dragged.state == FlightState.Holding)
+                var gateAt = map.GateNear(world, point);
+                var flightAt = map.FlightNear(world, point);
+                if (moved && gateAt != null && Model.FindFlight(startFlight)?.state == FlightState.Holding)
                 {
-                    SelectFlight(startFlight);
+                    if (Selected != startFlight) SelectFlight(startFlight);
                     SelectGate(gateAt.id);
                 }
                 else if (!moved)
                 {
-                    if (gateAt != null && selected != null && selected.InAir && selected.gate == 0) SelectGate(gateAt.id);
-                    else if (flightAt != null) SelectFlight(flightAt.id);
+                    if (flightAt != null && (gateAt == null || flightAt.InAir || gateAt.owner == flightAt.id))
+                        SelectFlight(flightAt.id);
                     else if (gateAt != null) SelectGate(gateAt.id);
+                    else if (flightAt != null) SelectFlight(flightAt.id);
                     else { Selected = 0; SelectedGate = 0; SelectedEdge = map.EdgeNear(world); }
                 }
             }
@@ -646,13 +658,39 @@ namespace AirportFlow
             hud.Refresh();
         }
 
+        internal void SelectFlightFromList(int id)
+        {
+            var flight = Model.FindFlight(id);
+            if (Modal || flight == null) return;
+            SelectFlight(id);
+            Vector3 world = AircraftActionAnchor(flight);
+            Vector3 screen = airportCamera.WorldToScreenPoint(world);
+            Rect safe = CameraSafeArea;
+            if (screen.x < safe.xMin + safe.width * .17f || screen.x > safe.xMax - safe.width * .17f ||
+                screen.y < safe.yMin + safe.height * .14f || screen.y > safe.yMax - safe.height * .14f)
+                FocusMapPoint(world);
+        }
+
         internal void SelectGate(int id)
         {
             if (Modal) return;
             var selected = Model.FindFlight(Selected);
+            var gate = Model.FindGate(id);
+            if (gate == null) return;
             if (selected != null && selected.InAir && selected.gate == 0)
             {
-                if (Feedback(Model.Assign(selected.id, id), "Landing clearance issued.", "Wait for holding clearance and pick a compatible connected gate.") && CanAutoStart)
+                var reason = Model.AssignmentBlock(selected, gate);
+                bool assigned = reason == GateAssignmentBlock.None && Model.Assign(selected.id, id);
+                string failure = reason switch
+                {
+                    GateAssignmentBlock.WaitForHolding => "Wait until the aircraft is holding.",
+                    GateAssignmentBlock.InUse => "This gate is in use.",
+                    GateAssignmentBlock.TooSmall => "This gate is too small for this aircraft.",
+                    GateAssignmentBlock.Disconnected => "Connect this gate to the runway first.",
+                    _ => "This gate is unavailable."
+                };
+                if (Feedback(assigned, selected.Code + " assigned to " + Model.GateLabel(gate), failure, gateNode: gate.node) &&
+                    CanAutoStart)
                 {
                     Paused = false;
                     CanAutoStart = false;
@@ -660,6 +698,12 @@ namespace AirportFlow
             }
             else
             {
+                var occupant = Model.FindFlight(gate.owner);
+                if (occupant != null && (occupant.node == gate.node || occupant.state == FlightState.LandingQueued))
+                {
+                    SelectFlight(occupant.id);
+                    return;
+                }
                 Selected = 0;
                 SelectedGate = id;
                 SelectedEdge = -1;
@@ -667,11 +711,21 @@ namespace AirportFlow
             hud.Refresh();
         }
 
+        internal void CancelLanding(int id)
+        {
+            var flight = Model.FindFlight(id);
+            if (Modal || Selected != id || flight?.state != FlightState.LandingQueued) return;
+            int node = Model.FindGate(flight.gate).node;
+            Feedback(Model.CancelLanding(id), "Assignment canceled", "Landing has already started.", gateNode: node);
+            hud.Refresh();
+        }
+
         internal void ClearDeparture(int id, bool auxiliary = false)
         {
-            if (Model.FindFlight(id)?.state != FlightState.Ready) return;
+            if (Modal || Selected != id || Model.FindFlight(id)?.state != FlightState.Ready) return;
             Feedback(Model.Depart(id, auxiliary), "Departure clearance issued.",
                 auxiliary ? "Connect this gate to runway 27L first." : "Connect this gate to a runway entry first.");
+            hud.Refresh();
         }
 
         internal void SetTool(Tool tool)
@@ -978,9 +1032,11 @@ namespace AirportFlow
             hud.Refresh();
         }
 
-        private bool Feedback(bool accepted, string success, string failure, int successHaptic = 0)
+        private bool Feedback(bool accepted, string success, string failure, int successHaptic = 0, int gateNode = -1)
         {
-            hud.Notice(accepted ? success : failure);
+            string message = accepted ? success : failure;
+            if (gateNode >= 0) hud.GateFeedback(gateNode, message, accepted);
+            else hud.Notice(message);
             Haptic(accepted ? successHaptic : 2);
             if (accepted) Save();
             return accepted;

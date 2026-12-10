@@ -139,6 +139,48 @@ foreach (int seed in new[] { 21, 42, 1337 })
 }
 Console.WriteLine("PASS manual sequence: two arrivals, departure, third arrival, and continued clearances");
 
+var gateGuide = new AirportModel(79);
+var approaching = gateGuide.Spawn(false);
+Check(gateGuide.AssignmentBlock(approaching, gateGuide.FindGate(1)) == GateAssignmentBlock.WaitForHolding,
+    "approaching aircraft cannot reserve a highlighted gate yet");
+Check(gateGuide.EditTaxiway(EdgeKey(Node(9, 6), Node(9, 5)), -1) &&
+    gateGuide.AssignmentBlock(gateGuide.FindFlight(1), gateGuide.FindGate(1)) == GateAssignmentBlock.Disconnected,
+    "disconnected gates are excluded from the guide and report the route problem");
+var cancellation = new AirportModel(77);
+cancellation.Data.nextSpawn = 10000;
+cancellation.Data.runwayAvailableAt = 24;
+var holding = cancellation.FindFlight(1);
+var smallGate = cancellation.FindGate(1);
+var mediumGate = cancellation.FindGate(2);
+var largeArrival = cancellation.Spawn(true, true, true);
+Check(cancellation.AssignmentBlock(largeArrival, smallGate) == GateAssignmentBlock.TooSmall,
+    "target guides and tap feedback agree on aircraft size");
+Check(cancellation.Assign(holding.id, smallGate.id) &&
+    cancellation.AssignmentBlock(largeArrival, smallGate) == GateAssignmentBlock.InUse, "assigned gate is unavailable");
+Advance(cancellation, 2f);
+float fuelBeforeCancel = holding.fuel;
+Check(cancellation.CancelLanding(holding.id) && holding.state == FlightState.Holding && holding.gate == 0 &&
+    holding.route.Count == 0 && smallGate.owner == 0 && holding.fuel == fuelBeforeCancel &&
+    !cancellation.CancelLanding(holding.id) && IsValidSave(cancellation.Data),
+    "undo releases the gate once without refilling fuel or occupying the runway");
+Check(cancellation.Assign(holding.id, mediumGate.id) && cancellation.CancelLanding(holding.id),
+    "a manual reassignment can override the automatic dispatch delay");
+cancellation.Data.flightsHandled = 1;
+Check(cancellation.SetAutomation(true), "enable post-cancellation automation");
+var restoredClearance = new AirportModel(JsonSerializer.Deserialize<AirportData>(
+    JsonSerializer.Serialize(cancellation.Data, contentOptions), contentOptions));
+Advance(restoredClearance, 4);
+Check(restoredClearance.FindFlight(holding.id).state == FlightState.Holding,
+    "automatic dispatch honors the cooldown after saving and resuming");
+Advance(restoredClearance, 5.5f);
+Check(restoredClearance.FindFlight(holding.id).state == FlightState.LandingQueued,
+    "automatic dispatch may resume after the cooldown");
+Advance(restoredClearance, 15);
+Check(restoredClearance.FindFlight(holding.id).state == FlightState.Landing &&
+    !restoredClearance.CancelLanding(holding.id) && restoredClearance.RunwayOccupied,
+    "aircraft retain their runway and gate reservation after landing starts");
+Console.WriteLine("PASS map gate eligibility, safe cancellation, and automatic reassignment after restore");
+
 model = new AirportModel(44);
 var first = model.FindFlight(1);
 var medium = model.Spawn(true, true);

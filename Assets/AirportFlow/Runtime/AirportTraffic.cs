@@ -23,7 +23,7 @@ namespace AirportFlow
         {
             FlightState.Approaching => to == FlightState.Holding || to == FlightState.Diverted,
             FlightState.Holding => to == FlightState.LandingQueued || to == FlightState.Diverted,
-            FlightState.LandingQueued => to == FlightState.Landing || to == FlightState.Diverted,
+            FlightState.LandingQueued => to == FlightState.Landing || to == FlightState.Holding || to == FlightState.Diverted,
             FlightState.Landing => to == FlightState.RunwayExit,
             FlightState.RunwayExit => to == FlightState.TaxiIn,
             FlightState.TaxiIn => to == FlightState.AtGate || to == FlightState.Waiting,
