@@ -12,6 +12,7 @@ namespace AirportFlow
         private readonly Transform world;
         private readonly RectTransform markers;
         private readonly List<SpriteRenderer> tiles = new List<SpriteRenderer>();
+        private readonly List<SpriteRenderer> runwayHolds = new List<SpriteRenderer>(2);
         private readonly List<SpriteRenderer> arrows = new List<SpriteRenderer>();
         private readonly List<SpriteRenderer> pads = new List<SpriteRenderer>();
         private readonly List<SpriteRenderer> preview = new List<SpriteRenderer>();
@@ -26,8 +27,8 @@ namespace AirportFlow
         private readonly HashSet<int> selectedRouteEdges = new HashSet<int>();
         private static readonly Color DeadlockTint = AirportHud.ColorOf("#d87d70");
         private static readonly Color QueueTint = AirportHud.ColorOf("#e2b15d");
-        private static readonly Color SelectedTint = AirportHud.ColorOf("#93cad0");
-        private static readonly Color RouteTint = AirportHud.ColorOf("#bbdfec");
+        private static readonly Color SelectedTint = AirportHud.ColorOf("#91c4e8");
+        private static readonly Color RouteTint = AirportHud.ColorOf("#b5daf3");
         private AirportModel previous;
         private int revision = -1;
         private float nextGroundPaint;
@@ -140,7 +141,7 @@ namespace AirportFlow
 
         private void PaintGround(AirportModel model, bool layoutChanged)
         {
-            int tileId = 0, arrowsUsed = 0;
+            int tileId = 0, arrowsUsed = 0, holdsUsed = 0;
             selectedRouteEdges.Clear();
             var selected = model.FindFlight(session.Selected);
             if (selected != null)
@@ -165,7 +166,19 @@ namespace AirportFlow
                     selectedRouteEdges.Contains(edge.Key) ? RouteTint : Color.white;
                 var display = Reveal(edge.Key, tint);
                 if (tile.color != display) tile.color = display;
-                if (!layoutChanged || edge.direction == 0) continue;
+                if (!layoutChanged) continue;
+                if (edge.a == AirportModel.Entry || edge.b == AirportModel.Entry ||
+                    edge.a == AirportModel.Exit || edge.b == AirportModel.Exit)
+                {
+                    bool runwayAtStart = edge.a == AirportModel.Entry || edge.a == AirportModel.Exit;
+                    Vector3 start = Position(runwayAtStart ? edge.b : edge.a);
+                    Vector3 end = Position(runwayAtStart ? edge.a : edge.b);
+                    var hold = Acquire(runwayHolds, holdsUsed++, null, "Runway holding position", Asset("RunwayHold"), 4);
+                    hold.transform.localPosition = Vector3.Lerp(start, end, .30f);
+                    hold.transform.localRotation = Quaternion.Euler(0, 0,
+                        Mathf.Atan2(end.y - start.y, end.x - start.x) * Mathf.Rad2Deg - 90f);
+                }
+                if (edge.direction == 0) continue;
                 var arrow = Acquire(arrows, arrowsUsed++, null, "One way arrow", Shape("direction", false), 4);
                 arrow.transform.localPosition = tile.transform.localPosition;
                 arrow.transform.localRotation = tile.transform.localRotation * Quaternion.Euler(0, 0, edge.direction == 2 ? 180 : 0);
@@ -176,6 +189,7 @@ namespace AirportFlow
             {
                 HideFrom(tiles, tileId);
                 HideFrom(arrows, arrowsUsed);
+                HideFrom(runwayHolds, holdsUsed);
             }
             for (int i = 0; i < model.Data.gates.Count; i++)
             {
@@ -221,7 +235,7 @@ namespace AirportFlow
             rect.anchorMin = rect.anchorMax = new Vector2(.5f, .5f);
             rect.sizeDelta = new Vector2(80, 29);
             var background = rect.gameObject.AddComponent<Image>();
-            background.color = AirportHud.ColorOf("#365b59");
+            background.color = AirportHud.ColorOf("#354e66");
             background.raycastTarget = false;
             var text = AirportHud.Text(AirportHud.Rect(rect, "Text"), 17, TextAnchor.MiddleCenter, Color.white, true);
             return text;
@@ -538,7 +552,7 @@ namespace AirportFlow
                     string caption = ready ? view.readyTag : flight.InAir && flight.fuel < 10 ? view.urgentTag : view.callsign;
                     if (view.tag.text != caption) view.tag.text = caption;
                     PlaceMarker(view.tag, point + Vector3.up * .77f);
-                    var plate = Color.Lerp(status, AirportHud.ColorOf("#28494c"), .64f);
+                    var plate = Color.Lerp(status, AirportHud.ColorOf("#293e53"), .64f);
                     plate.a = entry;
                     if (view.tagPlate.color != plate) view.tagPlate.color = plate;
                     view.tag.color = new Color(1, 1, 1, entry);

@@ -252,7 +252,7 @@ namespace AirportFlow.Editor
                     camera.orthographic = true;
                     camera.orthographicSize = 7.5f;
                     camera.clearFlags = CameraClearFlags.SolidColor;
-                    camera.backgroundColor = new Color32(243, 241, 232, 255);
+                    camera.backgroundColor = new Color32(241, 238, 231, 255);
                     camera.allowHDR = camera.allowMSAA = false;
                     session.airportCamera = camera;
                 }

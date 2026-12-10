@@ -27,7 +27,7 @@ namespace AirportFlow.Editor
             foreach (var prefab in new[] {session.smallAircraft, session.mediumAircraft, session.runway, session.taxiway, session.gate})
                 Check(prefab && prefab.sprite && PrefabUtility.IsPartOfPrefabAsset(prefab), "Generated prefab with sprite");
             foreach (string asset in new[] {"Field", "Runway", "Aircraft", "AircraftMedium", "AircraftLarge",
-                "AircraftShadow", "IconPlay", "IconPause", "IconTaxiway", "Progress00", "Progress16"})
+                "AircraftShadow", "RunwayHold", "IconPlay", "IconPause", "IconTaxiway", "Progress00", "Progress16"})
                 Check(Resources.Load<Sprite>("AirportFlow/" + asset), "Imported coastal sprite: " + asset);
             Check(Resources.Load<Font>("AirportFlow/Typography/OpenSans-Regular") &&
                 Resources.Load<Font>("AirportFlow/Typography/OpenSans-Bold"), "Bundled typography");

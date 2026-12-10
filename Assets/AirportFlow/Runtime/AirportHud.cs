@@ -7,13 +7,14 @@ namespace AirportFlow
 {
     internal sealed class AirportHud
     {
-        private static readonly Color Ink = ColorOf("#354740");
-        private static readonly Color InkSoft = ColorOf("#647e74");
-        private static readonly Color Paper = ColorOf("#f3f1e8");
-        private static readonly Color White = ColorOf("#fff9e9");
-        private static readonly Color Moss = ColorOf("#355954");
-        private static readonly Color Glass = new Color32(250, 251, 240, 244);
-        private static readonly Color Coral = ColorOf("#bc7755");
+        private static readonly Color Ink = ColorOf("#273543");
+        private static readonly Color InkSoft = ColorOf("#536779");
+        private static readonly Color Paper = ColorOf("#f1eee7");
+        private static readonly Color White = ColorOf("#fffaf1");
+        private static readonly Color Chrome = new Color32(33, 47, 64, 245);
+        private static readonly Color Slate = ColorOf("#3b556e");
+        private static readonly Color Glass = new Color32(245, 248, 250, 244);
+        private static readonly Color Coral = ColorOf("#a96243");
         private static Font regularFont, boldFont;
         private readonly AirportSession session;
         public RectTransform Safe { get; }
@@ -79,7 +80,7 @@ namespace AirportFlow
             top = Rect(Safe, "Flight instruments", new Vector2(0, 1), new Vector2(1, 1),
                 new Vector2(18, -122), new Vector2(-18, -10));
             var instruments = Box(top,"Instruments",0,0,435,106,0,.5f);
-            Panel(instruments, new Color32(46,68,67,245), true, 22);
+            Panel(instruments, Chrome, true, 22);
             score = Metric(instruments, 12, "HANDLED");
             rating = Metric(instruments, 118, "RATING");
             budget = Metric(instruments, 224, "BUILD");
@@ -91,16 +92,16 @@ namespace AirportFlow
             stageProgress = Label(Box(stagePod, "Objective progress", 16, -5, 264, 24, 0, .5f),
                 "", 16, TextAnchor.MiddleLeft, InkSoft, true);
             var stageTrack = Box(stagePod, "Stage progress track", 16, -29, 264, 6, 0, .5f);
-            Panel(stageTrack, ColorOf("#d9e2d4"), false, 0);
+            Panel(stageTrack, ColorOf("#d5dfe5"), false, 0);
             stageFill = Rect(stageTrack, "Stage progress fill");
-            Panel(stageFill, Moss, false, 0);
+            Panel(stageFill, ColorOf("#af7832"), false, 0);
 
             var clockPod = Right(top,0,0,354,112);
-            Panel(clockPod, new Color32(46,68,67,245), true, 22);
+            Panel(clockPod, Chrome, true, 22);
             MakeButton(Right(clockPod,6,0,108,106), "", () => session.ShowMenu(true), true, out _);
             Icon(Right(clockPod,41,0,38,38), "Menu", White);
             var speed = MakeButton(Right(clockPod,122,0,108,106), "1×", () => session.CycleSpeed(), true, out speedLabel);
-            ((Image)speed.targetGraphic).color = ColorOf("#4b6862");
+            ((Image)speed.targetGraphic).color = ColorOf("#4c637a");
             MakeButton(Right(clockPod,238,0,108,106), "", () => session.TogglePause(), false, out pauseLabel);
             timeIcon = Icon(Right(clockPod,272,0,40,40), "Play", Ink);
             pauseLabel.text = "";
@@ -134,23 +135,23 @@ namespace AirportFlow
             runway = Label(Box(Safe, "Runway status", 283, -138, 246, 36, 0, 1), "", 16, TextAnchor.MiddleCenter, White, true);
             var runwayBack = runway.transform.parent as RectTransform;
             runwayBack.pivot = new Vector2(0, 1);
-            Panel(runwayBack, new Color32(57, 89, 81, 226), false, 8);
+            Panel(runwayBack, new Color32(50, 69, 88, 235), false, 8);
             runway.transform.SetAsLastSibling();
             var trafficBox = Box(Safe, "Airfield queues", 283, -182, 398, 36, 0, 1);
             trafficBox.pivot = new Vector2(0, 1);
-            Panel(trafficBox, new Color32(247, 249, 237, 226), false, 8);
+            Panel(trafficBox, new Color32(241, 246, 249, 230), false, 8);
             trafficLoad = Label(trafficBox, "", 15, TextAnchor.MiddleCenter, Ink, true);
             var messagePod = Box(Safe, "Airfield message", 0, 156, 640, 44, .5f, 0);
-            Panel(messagePod, new Color32(243,241,232,232), false, 18);
+            Panel(messagePod, new Color32(241, 238, 231, 238), false, 18);
             status = Label(messagePod, "", 16, TextAnchor.MiddleCenter, Ink, true);
             var hintPod = Box(Safe, "Action feedback", 0, 205, 650, 48, .5f, 0);
-            Panel(hintPod, new Color32(46,68,67,242), false, 18);
+            Panel(hintPod, Chrome, false, 18);
             hint = Label(hintPod, "", 17, TextAnchor.MiddleCenter, White, true);
             hintPod.gameObject.SetActive(false);
 
             footer = Rect(Safe, "Map toolbar", new Vector2(0, 0), new Vector2(1, 0), new Vector2(18, 12), new Vector2(-18, 130));
-            Panel(Box(footer, "Tool capsule",0,0,473,112,0,.5f),new Color32(46,68,67,245),true,21);
-            Panel(Right(footer,0,0,120,112),new Color32(46,68,67,245),true,21);
+            Panel(Box(footer, "Tool capsule",0,0,473,112,0,.5f),Chrome,true,21);
+            Panel(Right(footer,0,0,120,112),Chrome,true,21);
             string[] names = { "INSPECT", "TAXIWAY", "ADD GATE", "REMOVE" };
             for (int i = 0; i < operations.Length; i++)
             {
@@ -178,24 +179,24 @@ namespace AirportFlow
                 "CONFIRM", session.ConfirmDraft, true, out _);
             draftPanel.gameObject.SetActive(false);
             buildBubble = Box(Safe, "Finger-clear construction cost", 0, 0, 286, 51, .5f, .5f);
-            Panel(buildBubble, Moss, false, 17);
+            Panel(buildBubble, Slate, false, 17);
             bubbleText = Label(buildBubble, "", 19, TextAnchor.MiddleCenter, White, true);
             buildBubble.gameObject.SetActive(false);
 
             points = Label(Box(Safe, "Completion", 0, -116, 235, 58, .5f, 1), "", 24, TextAnchor.MiddleCenter, White, true);
-            Panel((RectTransform)points.transform.parent, Moss, false, 22);
+            Panel((RectTransform)points.transform.parent, Slate, false, 22);
             points.transform.SetAsLastSibling();
             pointsFade = points.transform.parent.gameObject.AddComponent<CanvasGroup>();
             pointsFade.alpha = 0;
             var highlightPod = Box(Safe, "Operational milestone", 0, -178, 342, 46, .5f, 1);
-            Panel(highlightPod, ColorOf("#42645a"), false, 20);
+            Panel(highlightPod, ColorOf("#3c566e"), false, 20);
             highlight = Label(highlightPod, "", 17, TextAnchor.MiddleCenter, White, true);
             highlightFade = highlightPod.gameObject.AddComponent<CanvasGroup>();
             highlightFade.alpha = 0;
             highlightFade.blocksRaycasts = false;
             modalRoot = Rect(Safe, "Session overlay");
             modalFade = modalRoot.gameObject.AddComponent<CanvasGroup>();
-            Panel(modalRoot, new Color32(36, 58, 50, 160), true, 0);
+            Panel(modalRoot, new Color32(27, 39, 57, 164), true, 0);
             modalCard = Box(modalRoot, "Overlay card", 0, 0, 620, 554, .5f, .5f);
             Panel(modalCard, Paper, true, 22);
             modalHeading = Label(Box(modalCard, "Dialog title", 25, -24, 570, 47, 0, 1), "", 35, TextAnchor.MiddleLeft, Ink, true);
@@ -311,7 +312,7 @@ namespace AirportFlow
 
         private static Button MakeButton(RectTransform rect, string label, Action action, bool active, out Text text)
         {
-            var image = Panel(rect, active ? Moss : ColorOf("#e7eee1"), true, 9);
+            var image = Panel(rect, active ? Slate : ColorOf("#e6edf1"), true, 9);
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
             text = Label(rect, label, 18, TextAnchor.MiddleCenter, active ? White : Ink, true);
@@ -332,7 +333,7 @@ namespace AirportFlow
         private static Text Metric(RectTransform parent, float x, string label)
         {
             var box = Box(parent, label, x, 0, 96, 64, 0, .5f);
-            Label(Box(box, "Caption", 0, -17, 98, 22, .5f, .5f), label, 12, TextAnchor.MiddleCenter, ColorOf("#b6cdc4"), true);
+            Label(Box(box, "Caption", 0, -17, 98, 22, .5f, .5f), label, 12, TextAnchor.MiddleCenter, ColorOf("#bacbd9"), true);
             return Label(Box(box, "Value", 0, 9, 98, 38, .5f, .5f), "0", 27, TextAnchor.MiddleCenter, White, true);
         }
 
@@ -343,7 +344,7 @@ namespace AirportFlow
             var heading = Rect(root, "Flight list toggle", new Vector2(0, 1), new Vector2(1, 1), new Vector2(5, -111), new Vector2(-5, -5));
             MakeButton(heading, "", () => { list.open = !list.open; Refresh(); }, true, out var label);
             list.heading = label;
-            var count = Label(Box(heading, "Count", 21, 0, 40, 36, 0, .5f), "0", 16, TextAnchor.MiddleCenter, ColorOf("#c0ddd1"), true);
+            var count = Label(Box(heading, "Count", 21, 0, 40, 36, 0, .5f), "0", 16, TextAnchor.MiddleCenter, ColorOf("#d0e0ec"), true);
             var area = Rect(root, "Scrollable flights", Vector2.zero, Vector2.one, new Vector2(6, 7), new Vector2(-6, -117));
             var mask = Rect(area, "Viewport");
             mask.gameObject.AddComponent<RectMask2D>();
@@ -383,7 +384,7 @@ namespace AirportFlow
                 row.label = Label(Box(box, "Callsign", 10, 13, 117, 29, 0, .5f), "", 24, TextAnchor.MiddleLeft, Ink, true);
                 row.subtitle = Label(Box(box, "Aircraft state", 10, -16, 198, 23, 0, .5f), "", 15, TextAnchor.MiddleLeft, InkSoft);
                 var indicator = Right(box, 8, 12, 63, 28);
-                row.indicator = Label(indicator, "", 17, TextAnchor.MiddleRight, Moss, true);
+                row.indicator = Label(indicator, "", 17, TextAnchor.MiddleRight, Slate, true);
                 rows.Add(id, row);
             }
             if (row.index != index)
@@ -431,11 +432,11 @@ namespace AirportFlow
 
         private void PaintRow(Flight f, FlightRow row)
         {
-            ((Image)row.button.targetGraphic).color = f.id == session.Selected ? ColorOf("#d5e7d9") : ColorOf("#edf1e7");
+            ((Image)row.button.targetGraphic).color = f.id == session.Selected ? ColorOf("#c9deed") : ColorOf("#eff3f5");
             Set(row.label, f.Code);
             Set(row.subtitle, (f.priorityRequest ? "PRIORITY  /  " : f.large ? "HEAVY  /  " : f.medium ? "MED  /  " : "SMALL  /  ") + State(f));
             Set(row.indicator, f.InAir ? Clock(Mathf.Ceil(f.fuel)) : f.state == FlightState.Ready ? "READY" : "A" + f.gate);
-            row.indicator.color = f.InAir && f.fuel < 21 ? Coral : Moss;
+            row.indicator.color = f.InAir && f.fuel < 21 ? Coral : Slate;
         }
 
         private void FinishRows(Dictionary<int, FlightRow> rows, int count, RectTransform content, Text counter, Text empty)
@@ -535,7 +536,7 @@ namespace AirportFlow
             for (int i = 0; i < operations.Length; i++)
             {
                 bool selected = i == (int)session.Mode;
-                ((Image)operations[i].targetGraphic).color = selected ? ColorOf("#ede8d3") : ColorOf("#466761");
+                ((Image)operations[i].targetGraphic).color = selected ? ColorOf("#efd498") : ColorOf("#465b71");
                 toolCaptions[i].color = toolIcons[i].color = selected ? Ink : White;
             }
             gateKind.transform.parent.gameObject.SetActive(session.Mode == AirportSession.Tool.Gate);
@@ -555,7 +556,7 @@ namespace AirportFlow
                 model.CurrentBottleneck == Bottleneck.Runway ? "RUNWAY QUEUE  •  Review arrival and departure priority" :
                 model.CurrentBottleneck == Bottleneck.Gates ? "GATE SHORTAGE  •  Check size, service and turnaround" :
                 model.CurrentBottleneck == Bottleneck.Holding ? "HOLDING FULL  •  Aircraft are waiting outside the pattern" : fallback);
-            status.color = model.Deadlock.Count > 0 ? ColorOf("#924f3e") : Ink;
+            status.color = model.Deadlock.Count > 0 ? ColorOf("#8e4637") : Ink;
             Array.Clear(detailVisible, 0, detailVisible.Length);
             PaintDetail(model);
             CommitVisibility(detail, detailVisible);

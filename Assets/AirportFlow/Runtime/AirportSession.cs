@@ -180,7 +180,7 @@ namespace AirportFlow
                 airportCamera.orthographic = true;
                 airportCamera.clearFlags = CameraClearFlags.SolidColor;
             }
-            airportCamera.backgroundColor = AirportHud.ColorOf("#f3f1e8");
+            airportCamera.backgroundColor = AirportHud.ColorOf("#f1eee7");
             if (!canvas)
             {
                 var ui = new GameObject("Operations Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));

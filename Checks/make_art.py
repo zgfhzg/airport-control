@@ -7,14 +7,15 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 ROOT = Path(__file__).resolve().parents[1] / "Assets/AirportFlow/Resources/AirportFlow"
 rng = Random(421)
 W, H = 1500, 900
-land = Image.new("RGBA", (W, H), "#dce8d2")
+land = Image.new("RGBA", (W, H), "#bbb9a2")
 d = ImageDraw.Draw(land)
 for y in range(H):
     t = y / H
-    d.line((0,y,W,y), fill=(int(224-17*t),int(235-16*t),int(213-19*t),255))
+    d.line((0, y, W, y), fill=(int(199-20*t), int(196-17*t), int(173-15*t), 255))
+
 font_path = ROOT / "Typography/OpenSans-Bold.ttf"
 def lettering(draw, at, text, size, fill):
-    draw.text(at, text, fill=fill, font=ImageFont.truetype(str(font_path),size), anchor="mm")
+    draw.text(at, text, fill=fill, font=ImageFont.truetype(str(font_path), size), anchor="mm")
 
 def route(points, width, fill):
     d.line(points, fill=fill, width=width, joint="curve")
@@ -22,123 +23,237 @@ def route(points, width, fill):
     for x, y in (points[0], points[-1]):
         d.ellipse((x-r, y-r, x+r, y+r), fill=fill)
 
-for x in range(0, W, 60):
-    for y in range(0,H,60):
-        d.ellipse((x,y,x+2,y+2), fill="#c2d5b8")
-for _ in range(6500):
-    x, y = rng.randrange(W), rng.randrange(H)
-    d.point((x, y), fill=rng.choice(("#d1e1c6", "#d4e3ce", "#e7edda", "#ebefdd")))
-for y0 in (140, 740):
-    route([(x, y0+int(30*sin(x/213))+int(13*cos(x/86))) for x in range(-20, W+40, 10)], 63, "#d2e1c7")
 coast = [(1500, 72), (1471, 97), (1435, 141), (1417, 195), (1420, 245), (1445, 285),
          (1455, 341), (1438, 403), (1392, 449), (1364, 489), (1370, 565), (1394, 625),
          (1370, 692), (1321, 735), (1235, 753), (1171, 752), (1094, 782), (1067, 826),
          (1039, 900), (1500, 900)]
-d.polygon(coast, fill="#9bc7cf")
-route(coast[:-1], 20, "#eee4c3")
-mask = Image.new("1", (W,H))
-ImageDraw.Draw(mask).polygon(coast, fill=1)
-for _ in range(1300):
+water = Image.new("L", (W, H))
+ImageDraw.Draw(water).polygon(coast, fill=255)
+sea = Image.new("RGBA", (W, H))
+sea_ink = ImageDraw.Draw(sea)
+for y in range(H):
+    sea_ink.line((0, y, W, y), fill=(115-y//28, 154-y//36, 177-y//46, 255))
+land.paste(sea, (0, 0), water)
+route(coast[:-1], 30, "#d1c5a6")
+route(coast[:-1], 5, "#e1d6bb")
+for _ in range(1000):
     x, y = rng.randrange(W), rng.randrange(H)
-    if mask.getpixel((x,y)) and x+14<W and mask.getpixel((x+14,y)):
-        d.line((x, y, x+rng.randrange(4, 14), y), fill=rng.choice(("#b9d8d9", "#badadd", "#a5c9ce")))
-road=[(-10, 666),(120,666),(157,699),(157,791),(189,816),(413,816),(451,790),(451,749),(570,749)]
-route(road, 29, "#acb8a7")
-route(road, 22, "#c3c4ae")
-route(road, 2, "#e5e2ce")
+    width = rng.randrange(5, 21)
+    if water.getpixel((x, y)) > 0 and x + width < W and water.getpixel((x + width, y)):
+        if land.getpixel((x, y))[:3] == sea.getpixel((x, y))[:3]:
+            d.line((x, y, x + width, y), fill=rng.choice(("#8faebf", "#869faf", "#7999ae")))
 
-def tree(x,y,sz):
-    d.ellipse((x-sz+6,y-sz//3,x+sz+10,y+sz//2), fill="#a5bea0")
-    d.line((x,y-4,x,y+8),fill="#83967b",width=3)
-    d.ellipse((x-sz,y-2*sz,x+sz,y+2),fill=rng.choice(("#769e85","#8baa8d","#94b298","#81a58b")))
-    d.arc((x-sz+4,y-2*sz+3,x+sz-2,y-3),90,235,fill="#a4bfa0",width=2)
+# Low scrub and mown strips follow the perimeter. Operational pavement is
+# painted afterward so that landscaping never masquerades as taxi edges.
+for box in ((129, 119, 1388, 359), (225, 343, 1328, 684), (99, 639, 1020, 809)):
+    d.rounded_rectangle(box, radius=38, fill="#a9ac8c", outline="#b7b79c", width=3)
+for y in range(146, 338, 14):
+    d.line((160, y, 1360, y), fill="#b2b395", width=1)
+for y in range(713, 794, 11):
+    d.line((140, y, 1040, y), fill="#aeb195", width=1)
 
-for x,y,count in ((106,199,10),(396,105,7),(654,90,6),(1137,100,10),(1326,180,8),
-                  (100,477,7),(229,566,8),(135,847,7),(360,856,9),(736,824,8),(1000,771,8),(1282,692,10),(1320,503,8)):
+# Broad apron with staggered concrete pours, joints and restrained wear.
+apron = [(296, 352), (410, 333), (1186, 333), (1251, 366), (1265, 526),
+         (1190, 602), (1043, 615), (1001, 728), (484, 755), (442, 710),
+         (436, 608), (296, 570), (262, 496), (262, 402)]
+apron_mask = Image.new("L", (W, H))
+ImageDraw.Draw(apron_mask).polygon(apron, fill=255)
+concrete = Image.new("RGBA", (W, H), "#a9aba8")
+c = ImageDraw.Draw(concrete)
+for y in range(324, 763, 46):
+    for x in range(198 + (y // 46 % 2) * 37, 1320, 74):
+        shade = rng.randint(-8, 9)
+        c.rectangle((x, y, x+73, y+45), fill=(165+shade, 170+shade, 170+shade, 255))
+        c.line((x, y+45, x+73, y+45), fill="#909797")
+        c.line((x+73, y, x+73, y+45), fill="#959c9b")
+        c.line((x, y+1, x+71, y+1), fill="#b1b5b2")
+for _ in range(4400):
+    x, y = rng.randrange(255, 1285), rng.randrange(332, 756)
+    c.point((x, y), fill=rng.choice(("#9da4a3", "#b2b6b2", "#a3a8a7", "#a6aaaa")))
+land.paste(concrete, (0, 0), apron_mask)
+d.line(apron + [apron[0]], fill="#d6d0b9", width=5, joint="curve")
+
+# Landside road and parking have white road markings. Airside guidance is
+# exclusively drawn by the dynamic taxiway and stand sprites.
+road = [(-20, 754), (112, 754), (183, 803), (677, 803), (736, 778), (1055, 778), (1082, 758)]
+route(road, 32, "#b7ae9c")
+route(road, 25, "#676e71")
+for a, b in zip(road, road[1:]):
+    x0, y0 = a
+    dx, dy = b[0]-x0, b[1]-y0
+    length = (dx*dx+dy*dy)**.5
+    for i in range(4, int(length)-6, 24):
+        j = min(i+10, length)
+        d.line((x0+dx*i/length, y0+dy*i/length, x0+dx*j/length, y0+dy*j/length), fill="#ded9cb", width=2)
+
+for start, end in ((240, 424), (800, 1041)):
+    d.rounded_rectangle((start, 742, end, 770), radius=4, fill="#838889", outline="#c7c5b6", width=2)
+    for x in range(start+9, end-8, 13):
+        d.line((x, 746, x, 762), fill="#dadbd2", width=1)
+        if rng.random() < .55:
+            d.rounded_rectangle((x+2, 746, x+9, 758), radius=2,
+                                fill=rng.choice(("#d4d7d2", "#586e80", "#886952", "#c8af86")))
+            d.line((x+3, 750, x+8, 750), fill="#4c5961", width=1)
+
+def tree(x, y, size):
+    d.ellipse((x-size+6, y-size//3, x+size+11, y+size//2),
+              fill="#95977d")
+    d.ellipse((x-size, y-2*size, x+size, y+1),
+              fill=rng.choice(("#7d8668", "#8b9273", "#949975", "#78846c")))
+    d.arc((x-size+3, y-2*size+3, x+size-2, y-3), 105, 235,
+          fill="#a2a58a", width=2)
+
+for x, y, count in ((81, 337, 7), (282, 101, 6), (551, 104, 4), (1040, 115, 6),
+                    (1300, 151, 5), (123, 541, 6), (135, 858, 6), (394, 870, 7),
+                    (801, 856, 6), (1291, 703, 7), (1320, 589, 6)):
     for i in range(count):
         angle = i * 2.4
-        tree(int(x+cos(angle)*(13+i*4)), int(y+sin(angle)*(16+i*4)), rng.randrange(8,17))
+        tree(int(x+cos(angle)*(8+i*5)), int(y+sin(angle)*(10+i*5)), rng.randrange(7, 14))
 
-d.rounded_rectangle((493,540,1005,748),radius=19,fill="#c2cbbb",outline="#e3e6d9",width=3)
-for x in (546, 906):
-    d.rounded_rectangle((x-45,544,x+70,652),radius=7,outline="#dde4d6",width=2)
-d.rounded_rectangle((519,635,984,745),radius=14,fill="#9caea3")
-d.rounded_rectangle((508,623,976,726),radius=14,fill="#91b3b0",outline="#e2e9de",width=4)
-d.rounded_rectangle((527,638,957,673),radius=6,fill="#a9c6ba")
-d.line((534,705,950,705),fill="#6c9693",width=4)
-for x in range(548,949,24):
-    d.rectangle((x,684,x+12,700),fill="#6a9290")
-d.rounded_rectangle((374,717,463,766),radius=6,fill="#a4b2a6",outline="#e3e8d9",width=3)
-for x in range(386,458,11):
-    d.line((x,724,x,759),fill="#dce1d5",width=2)
-d.ellipse((411,651,466,678),fill="#a5b9a6")
-d.polygon(((420,665),(424,624),(442,624),(449,665)),fill="#e6eadb")
-d.ellipse((417,615,448,635),fill="#648783")
-d.ellipse((415,610,449,621),fill="#eef1e4")
-d.line((432,613,432,594),fill="#76958c",width=3)
-d.rounded_rectangle((495,96,1007,227), radius=63, outline="#a8bdb1", width=2)
-for x in range(540,970,19):
-    d.line((x,162,x+8,162),fill="#abbdad",width=2)
-for x in range(553,940,44):
-    d.rounded_rectangle((x,642,x+23,668), radius=4, fill="#c3dad1", outline="#d3e4d6", width=2)
-d.rounded_rectangle((661,678,816,708),radius=5,fill="#a6c4bb")
-lettering(d,(739,692),"TERMINAL A",15,"#345b5a")
-for x in range(1121,1450,70):
-    if mask.getpixel((x,831)):
-        d.arc((x,808,x+36,824),10,166,fill="#c3dfe1",width=2)
-land.save(ROOT/"Field.png",optimize=True)
+# Terminal cladding, shadow and projecting glass concourse.
+terminal = [(509, 636), (560, 611), (962, 611), (1008, 634), (1008, 713),
+            (977, 734), (545, 734), (509, 711)]
+d.polygon([(x+11, y+13) for x, y in terminal], fill="#828a8b")
+d.polygon(terminal, fill="#cdd1d0", outline="#eef0e7", width=3)
+d.polygon([(508, 657), (544, 629), (974, 629), (1007, 654), (989, 671),
+           (969, 650), (554, 650), (530, 676)], fill="#526f85", outline="#728b9b", width=3)
+for x in range(554, 970, 20):
+    d.line((x, 632, x, 648), fill="#a9bcc7", width=2)
+    if x % 40 < 20:
+        d.line((x+5, 635, x+15, 635), fill="#809daf", width=2)
+for x in range(563, 970, 47):
+    d.line((x, 613, x, 627), fill="#b2b8bc")
+    d.line((x, 676, x, 715), fill="#b6bdbe")
+for x in (584, 635, 876, 927):
+    d.rounded_rectangle((x+3, 671, x+27, 695), radius=3, fill="#a2a9ad")
+    d.rounded_rectangle((x, 668, x+24, 691), radius=3, fill="#e0e2de", outline="#f0f0e8")
+    d.line((x+4, 677, x+20, 677), fill="#9ca7ad", width=2)
+    d.line((x+4, 681, x+20, 681), fill="#a9b0b1", width=1)
+d.rounded_rectangle((680, 673, 855, 705), radius=4, fill="#e0e3de")
+lettering(d, (769, 688), "TERMINAL A", 17, "#324958")
+d.rounded_rectangle((555, 708, 970, 733), radius=4, fill="#9babb1", outline="#e0e5dc", width=2)
+for x in range(568, 966, 15):
+    d.line((x, 711, x, 730), fill="#586e7b", width=2)
 
-runway = Image.new("RGBA", (1200, 99))
+# Control tower and a small service building sit away from taxi routing.
+d.rounded_rectangle((348, 674, 465, 733), radius=5, fill="#8e9798", outline="#c7c7b9", width=2)
+d.rounded_rectangle((355, 668, 458, 723), radius=5, fill="#bbbfc0", outline="#e6e5d8", width=3)
+for x in range(365, 451, 16):
+    d.line((x, 671, x, 720), fill="#979fa2")
+d.ellipse((406, 645, 476, 678), fill="#8a9292")
+d.polygon(((413, 662), (421, 619), (443, 619), (452, 662)), fill="#dddcd2", outline="#b8bcba", width=2)
+d.ellipse((410, 609, 454, 634), fill="#55768d", outline="#d2d7d6", width=3)
+d.ellipse((409, 601, 455, 621), fill="#d3d7d4", outline="#f5f1e7", width=2)
+d.line((433, 609, 433, 581), fill="#68717a", width=3)
+d.ellipse((431, 578, 435, 582), fill="#b67559")
+
+# A few parked utility carts beside the terminal.
+for x, y in ((482, 646), (482, 658), (1037, 648), (1050, 648), (1037, 663)):
+    d.rounded_rectangle((x+2, y+2, x+12, y+9), radius=2, fill="#848c8d")
+    d.rounded_rectangle((x, y, x+10, y+7), radius=2, fill=rng.choice(("#d4ab65", "#e5e4d9")))
+    d.rectangle((x+6, y+1, x+8, y+5), fill="#627584")
+land.save(ROOT/"Field.png", optimize=True)
+
+runway = Image.new("RGBA", (1320, 100))
 r = ImageDraw.Draw(runway)
-r.rounded_rectangle((7,6,1199,98),radius=17,fill="#9caea4")
-r.rounded_rectangle((4,2,1192,91),radius=16,fill="#adbbb0")
-r.rounded_rectangle((16,11,1182,83),radius=11,fill="#66747d")
-r.rounded_rectangle((23,17,1175,77),radius=7,outline="#adbbb1",width=2)
-for x in range(217,982,43):
-    r.line((x,47,x+23,47), fill="#eeeede",width=3)
-for x in (43,1122):
-    for y in range(24,72,9):
-        r.rectangle((x,y,x+31,y+3),fill="#f0f1e1")
-lettering(r,(134,47),"09",28,"#fff8e8")
-lettering(r,(1067,47),"27",28,"#fff8e8")
-for x in (250,1062):
-    for y in (73,77,81):
-        r.line((x-12,y,x+12,y),fill="#e8c76a",width=1)
-runway.save(ROOT/"Runway.png",optimize=True)
+r.rounded_rectangle((0, 4, 1319, 99), radius=7, fill="#777d7d")
+r.rounded_rectangle((0, 1, 1319, 96), radius=7, fill="#a1a4a1")
+r.rectangle((9, 9, 1310, 89), fill="#424b53")
+r.line((11, 11, 1308, 11), fill="#657078", width=2)
+for _ in range(2800):
+    x, y = rng.randrange(12, 1308), rng.randrange(14, 85)
+    shade = rng.randrange(-6, 9)
+    r.point((x, y), fill=(66+shade, 75+shade, 83+shade, 255))
+for center in (360, 960):
+    for y in (43, 45, 54, 56):
+        for _ in range(18):
+            x = center + rng.randrange(-120, 120)
+            r.line((x, y, x+rng.randrange(5, 50), y), fill="#374149")
+for y in (16, 82):
+    r.line((32, y, 1287, y), fill="#e9e4d6", width=2)
+for x in range(238, 1094, 52):
+    r.rectangle((x, 48, x+27, 50), fill="#f4eee2")
+for x in (57, 1233):
+    for y in range(23, 79, 8):
+        r.rectangle((x, y, x+29, y+3), fill="#f0ece0")
+for x in (159, 1138):
+    for y in (29, 62):
+        r.rectangle((x, y, x+23, y+6), fill="#f0ece0")
+for x in (208, 1097):
+    for y in (31, 65):
+        r.rectangle((x, y, x+14, y+3), fill="#e7e3db")
+for x in range(19, 1310, 37):
+    for y in (5, 93):
+        r.point((x, y), fill="#f5ecd6")
+for x, number, angle in ((114, "09", -90), (1205, "27", 90)):
+    digit = Image.new("RGBA", (51, 51))
+    lettering(ImageDraw.Draw(digit), (25, 23), number, 29, "#f3eee5")
+    runway.alpha_composite(digit.rotate(angle), (x - 25, 24))
+runway.save(ROOT/"Runway.png", optimize=True)
 
 def plane(name, kind):
-    size = 3
-    sprite = Image.new("RGBA", (104*size,104*size))
+    scale = 3
+    sprite = Image.new("RGBA", (104*scale, 104*scale))
     p = ImageDraw.Draw(sprite)
-    colors = ["#518e9e", "#c58268", "#817da5"]
-    span = [29,38,43][kind]
-    fore = [63,68,69][kind]
-    tail = [(18,52),(9,36),(17,36),(34,49),(34,55),(17,68),(9,68)]
-    wings = [(fore,49),(48,52-span),(36,52-span),(47,49),(47,55),(36,52+span),(48,52+span),(fore,55)]
-    body = [(99,52),(95,47),(86,44),(40,45),(23,47),(11,51),(11,53),(23,57),(40,59),(86,60),(95,57)]
-    def poly(points, fill, outline=None):
-        p.polygon([(x*size,y*size) for x,y in points],fill=fill,outline=outline,width=3)
-    poly(tail,"#dce4e0","#668580")
-    poly(wings,"#e4e9e2","#6c8683")
-    for y in (34,64) if kind else (41,57):
-        p.rounded_rectangle((56*size,y*size,(73 if kind else 68)*size,(y+7)*size),radius=6,fill="#fcf7e9",outline="#63827e",width=3)
-        p.line((69*size,y*size,69*size,(y+6)*size),fill="#9aaeb2",width=3)
-    if kind == 2:
-        for y in (23,74):
-            p.rounded_rectangle((50*size,y*size,63*size,(y+7)*size),radius=6,fill="#f5eedf",outline="#63827e",width=3)
-    poly(body,"#fcf8eb","#5c7876")
-    poly([(12,52),(24,47),(35,47),(28,53),(35,57),(24,57)],colors[kind])
-    poly([(89,46),(94,49),(95,52),(93,55),(88,57),(87,52)],"#416775")
-    p.line((38*size,55*size,84*size,55*size),fill="#c0ccc6",width=3)
-    for x in range(43,83,5):
-        p.ellipse((x*size,48*size,x*size+4,48*size+4),fill="#8aa6a2")
-    sprite.resize((104,104),Image.Resampling.LANCZOS).save(ROOT/name,optimize=True)
+    outline = "#5b6873"
+    livery = ("#456a89", "#ac643e", "#5f547a")[kind]
 
-for name, kind in (("Aircraft.png",0),("AircraftMedium.png",1),("AircraftLarge.png",2)):
-    plane(name,kind)
-shadow=Image.new("RGBA",(104,104))
-ImageDraw.Draw(shadow).ellipse((12,31,92,73),fill=(43,62,56,150))
-shadow.filter(ImageFilter.GaussianBlur(8)).save(ROOT/"AircraftShadow.png")
+    def poly(points, fill, border=None):
+        p.polygon([(x*scale, y*scale) for x, y in points], fill=fill, outline=border, width=2)
+
+    def line(points, color, width=1):
+        p.line([(x*scale, y*scale) for x, y in points], fill=color, width=width*scale)
+
+    tail_span = (13, 16, 17)[kind]
+    poly([(32, 50), (16, 52-tail_span), (10, 53-tail_span), (17, 49), (17, 55),
+          (10, 51+tail_span), (16, 52+tail_span), (32, 54)], "#e3e7e8", outline)
+    leading = (64, 68, 70)[kind]
+    tip = (28, 40, 46)[kind]
+    sweep = (41, 32, 25)[kind]
+    wings = [(leading, 49), (sweep+9, 52-tip), (sweep+4, 51-tip), (sweep, 53-tip),
+             (48, 50), (48, 54), (sweep, 51+tip), (sweep+4, 53+tip),
+             (sweep+9, 52+tip), (leading, 55)]
+    poly(wings, "#e7e9e8", outline)
+    for side in (-1, 1):
+        line([(51, 52+side*5), (sweep+3, 52+side*(tip-3))], "#a0aeb5")
+        line([(leading-1, 52+side*5), (sweep+8, 52+side*(tip-3))], "#f9f6ed")
+        line([(sweep+3, 52+side*(tip-2)), (sweep+6, 52+side*(tip-3))], livery)
+
+    engine_rows = ((40, 57), (35, 62), (32, 40, 57, 65))[kind]
+    for y in engine_rows:
+        outer = kind == 2 and y in (32, 65)
+        x = 48 if outer else 57 if kind else 55
+        length = (12, 17, 19)[kind] - (3 if outer else 0)
+        p.rounded_rectangle((x*scale, y*scale, (x+length)*scale, (y+7)*scale),
+                            radius=7, fill="#d5dce0", outline=outline, width=2)
+        p.ellipse(((x+length-5)*scale, (y+1)*scale, (x+length-1)*scale, (y+6)*scale),
+                  fill="#788792")
+        line([(x+3, y+2), (x+length-5, y+2)], "#fcf9f1")
+
+    width = (6, 7, 8)[kind]
+    form = [(100, 52), (97, 48), (91, 52-width), (41, 52-width), (23, 48), (9, 51),
+            (9, 53), (23, 56), (41, 52+width), (91, 52+width), (97, 56)]
+    poly(form, "#faf7f1", outline)
+    line([(27, 55), (41, 52+width-2), (86, 52+width-2), (95, 55)], "#bdc9d0")
+    line([(38, 49), (86, 49)], "#ffffff")
+    poly([(13, 52), (24, 48), (37, 47), (33, 51), (37, 56), (24, 55)], livery)
+    poly([(89, 47), (94, 48), (96, 51), (91, 50)], "#263b4d")
+    poly([(91, 54), (96, 53), (94, 56), (89, 57)], "#263b4d")
+    for x in range(43, 87, 4):
+        p.rectangle((x*scale, (53+width//3)*scale, x*scale+3, (53+width//3)*scale+2),
+                    fill="#788a98")
+    for x in (40, 83):
+        p.rectangle((x*scale, (49-width//3)*scale, x*scale+5, (49-width//3)*scale+4),
+                    outline="#aab6bc")
+    sprite.resize((104, 104), Image.Resampling.LANCZOS).save(ROOT/name, optimize=True)
+
+for name, kind in (("Aircraft.png", 0), ("AircraftMedium.png", 1), ("AircraftLarge.png", 2)):
+    plane(name, kind)
+with Image.open(ROOT/"AircraftMedium.png") as medium:
+    shadow = Image.new("RGBA", medium.size, "#24323f")
+    shadow.putalpha(medium.getchannel("A").filter(ImageFilter.GaussianBlur(3)).point(lambda a: a * .66))
+    shadow.save(ROOT/"AircraftShadow.png", optimize=True)
+
 for segment in range(17):
     arc=Image.new("RGBA",(176,176))
     draw=ImageDraw.Draw(arc)
@@ -162,18 +277,35 @@ for name, strokes in icons.items():
     for stroke in strokes:
         ink.line([(x*3,y*3) for x,y in stroke],fill="white",width=8,joint="curve")
     image.resize((44,44),Image.Resampling.LANCZOS).save(ROOT/f"Icon{name}.png")
-tile = Image.new("RGBA",(64,22))
-p=ImageDraw.Draw(tile)
-p.rectangle((0,0,63,21),fill="#b4beb3")
-p.rectangle((0,3,63,18),fill="#a5aea9")
-p.line((0,10,63,10),fill="#e8c76a",width=2)
-tile.save(ROOT/"Taxiway.png",optimize=True)
-gate=Image.new("RGBA",(57,46))
-p=ImageDraw.Draw(gate)
-p.rounded_rectangle((2,4,55,43),radius=7,fill="#8da09a",outline="#f2ebcd",width=2)
-p.line((28,4,28,23),fill="#f1d884",width=2)
-p.line((13,26,43,26),fill="#c7d3bd",width=2)
-gate.save(ROOT/"Gate.png",optimize=True)
+tile = Image.new("RGBA", (64, 22))
+p = ImageDraw.Draw(tile)
+p.rectangle((0, 0, 63, 21), fill="#8d9294")
+p.rectangle((0, 2, 63, 19), fill="#656d74")
+p.line((0, 3, 63, 3), fill="#899198")
+p.line((0, 18, 63, 18), fill="#899198")
+p.line((0, 10, 63, 10), fill="#4a4030", width=4)
+p.line((0, 10, 63, 10), fill="#edc36a", width=2)
+tile.save(ROOT/"Taxiway.png", optimize=True)
+hold = Image.new("RGBA", (20, 12))
+p = ImageDraw.Draw(hold)
+for y in (2, 4):
+    p.line((1, y, 18, y), fill="#f4ce73")
+for y in (7, 9):
+    for x in (1, 6, 11, 16):
+        p.line((x, y, min(x+2, 18), y), fill="#f4ce73")
+hold.save(ROOT/"RunwayHold.png", optimize=True)
+gate = Image.new("RGBA", (57, 46))
+p = ImageDraw.Draw(gate)
+p.polygon(((1, 11), (10, 2), (46, 2), (55, 11), (55, 42), (1, 42)),
+          fill="#535d67", outline="#ece3d0", width=2)
+p.line((28, 2, 28, 33), fill="#efc468", width=2)
+p.line((21, 22, 35, 22), fill="#efc468", width=2)
+p.line((15, 35, 42, 35), fill="#faf3de", width=2)
+for x in (5, 44):
+    p.rectangle((x, 26, x+6, 38), outline="#dba48a")
+    for y in (27, 31, 35):
+        p.line((x+1, y+2, x+5, y), fill="#dba48a")
+gate.save(ROOT/"Gate.png", optimize=True)
 Image.new("RGBA",(4,4),"white").save(ROOT/"White.png")
 rounded = Image.new("RGBA", (32, 32))
 ImageDraw.Draw(rounded).rounded_rectangle((0,0,31,31),radius=10,fill="white")
