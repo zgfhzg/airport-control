@@ -71,6 +71,40 @@ Check(model.Data.flightsHandled >= 4 && model.Data.diversions == 0, "full flight
 Check(model.Data.score > 0, "departure reward");
 Console.WriteLine("PASS full cycles, gate and runway safety");
 
+// Mirror the reported manual sequence without auto-dispatch or facility changes.
+foreach (int seed in new[] { 21, 42, 1337 })
+{
+    var manual = new AirportModel(seed);
+    int completed = 0;
+    manual.Cue += cue => { if (cue == AirportCue.Departure) completed++; };
+
+    void Until(Func<bool> condition, string failure)
+    {
+        for (int i = 0; i < 2400 && !condition(); i++)
+        {
+            manual.Tick();
+            Check(IsValidSave(manual.Data), "manual sequence violated traffic or save invariants");
+        }
+        Check(condition(), failure);
+    }
+
+    Check(manual.Assign(1, 1), "clear first arrival");
+    Until(() => manual.FindFlight(2)?.state == FlightState.Holding, "second arrival enters holding");
+    Check(manual.Assign(2, 2), "clear second arrival");
+    Until(() => manual.FindFlight(1)?.state == FlightState.Ready && manual.FindFlight(2)?.state == FlightState.Ready,
+        "two arrivals land and complete service");
+    Check(manual.Depart(1), "clear first departure");
+    Until(() => manual.Data.flightsHandled == 1, "first departure clears runway");
+    Until(() => manual.FindFlight(3)?.state == FlightState.Holding, "third arrival enters holding");
+    Check(manual.Assign(3, 1), "clear third arrival into the vacated gate");
+    Until(() => manual.FindFlight(3)?.state == FlightState.Ready, "third landing and service complete");
+    Check(manual.Depart(2) && manual.Depart(3), "accept further clearances after third arrival");
+    Until(() => manual.Data.flightsHandled == 3, "both remaining aircraft depart");
+    Check(completed == 3 && !manual.RunwayOccupied && manual.FindGate(1).owner == 0 &&
+        manual.FindGate(2).owner == 0, "exactly three departures with runway and both gates released");
+}
+Console.WriteLine("PASS manual sequence: two arrivals, departure, third arrival, and continued clearances");
+
 model = new AirportModel(44);
 var first = model.FindFlight(1);
 var medium = model.Spawn(true, true);

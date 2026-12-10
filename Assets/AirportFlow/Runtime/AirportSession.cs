@@ -72,7 +72,7 @@ namespace AirportFlow
         private bool bestPrefsDirty;
         private Tool? draftTool;
         private int draftStart, draftEnd, draftCost, recordThreshold;
-        private bool draftMedium, draftLarge, recordAlerted, systemAudioPaused;
+        private bool draftMedium, draftLarge, recordAlerted;
         private float targetSize;
 #if UNITY_IOS && !UNITY_EDITOR
         private float nextHaptic;
@@ -214,13 +214,7 @@ namespace AirportFlow
         {
             if (Screen.width != previousWidth || Screen.height != previousHeight || Screen.safeArea != previousSafe) Resize();
             if (!activity.Active) return;
-            if (Sound.SystemInterrupted)
-            {
-                if (!systemAudioPaused) Suspend();
-                systemAudioPaused = true;
-                return;
-            }
-            systemAudioPaused = false;
+            // Audio can be interrupted while the app stays interactive. App lifecycle callbacks own game suspension.
             if (Time.unscaledTime >= nextThermal)
             {
                 nextThermal = Time.unscaledTime + 2f;
@@ -292,7 +286,7 @@ namespace AirportFlow
 
         private void LateUpdate()
         {
-            if (!activity.Active || systemAudioPaused) return;
+            if (!activity.Active) return;
             using (mapMarker.Auto()) map.Refresh();
             hud.Animate();
         }

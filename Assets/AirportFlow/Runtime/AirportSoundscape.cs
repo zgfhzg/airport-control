@@ -24,17 +24,6 @@ namespace AirportFlow
         public bool Ambience { get; private set; }
         public float Tension => mood.Tension;
         public event Action<TrafficMoodChange> MoodChanged;
-        public bool SystemInterrupted
-        {
-            get
-            {
-#if UNITY_IOS && !UNITY_EDITOR
-                return AirportFlowAudioIsInterrupted() == 1;
-#else
-                return false;
-#endif
-            }
-        }
 
         private void Awake()
         {
