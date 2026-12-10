@@ -749,6 +749,84 @@ Check(previousHubSave.StageIndex == 7 && previousHubSave.NextStageGoal.Value.Com
     previousHubSave.Data.gates.Count == 4, "an old hub save keeps its airport and earns credit for prior flights");
 Console.WriteLine("PASS all ten stage clears, rising demand, capacity gates, and old saves");
 
+var facilities = new AirportModel(55);
+facilities.Data.budget = 200;
+facilities.Data.nextSpawn = 10000;
+Check(!facilities.BuildFacility(AirportFacility.TerminalB) &&
+    !facilities.BuildFacility(AirportFacility.DepartureRunway), "infrastructure is locked in early stages");
+facilities.Data.stage = AirportStage.International;
+facilities.Data.flightsHandled = 13;
+Check(facilities.BuildFacility(AirportFacility.TerminalB) && facilities.TerminalCount == 2 &&
+    facilities.GateLabel(facilities.FindGate(1)) == "B1" && facilities.GateLabel(facilities.FindGate(2)) == "A2",
+    "opening the west terminal assigns only west gates");
+Check(!facilities.BuildFacility(AirportFacility.TerminalB) &&
+    !facilities.BuildFacility(AirportFacility.TerminalC) && facilities.Data.budget == 186,
+    "facility costs are charged once and stage limits apply");
+Check(facilities.Assign(1, 1), "flight assigned to terminal B");
+while (facilities.FindFlight(1).state != FlightState.Ready && facilities.Data.time < 100)
+    Advance(facilities, 1);
+var westFlight = facilities.FindFlight(1);
+Check(westFlight.state == FlightState.Ready && Math.Abs(facilities.ServiceDuration(westFlight) - westFlight.Service * .85f) < .001f,
+    "west terminal shortens new services at its own gates");
+facilities.Data.stage = AirportStage.Hub;
+facilities.Data.flightsHandled = 27;
+Check(facilities.BuildFacility(AirportFacility.TerminalC) && facilities.GateLabel(facilities.FindGate(2)) == "C2" &&
+    !facilities.BuildFacility(AirportFacility.DepartureRunway), "stage seven opens the east terminal first");
+facilities.Data.flightsHandled = 34;
+Check(facilities.BuildFacility(AirportFacility.DepartureRunway) && facilities.Data.budget == 142 &&
+    !facilities.AuxiliaryRunwayLinked && !facilities.Depart(1, true), "27L needs a connected taxi route");
+int auxCost = facilities.Plan(Node(X(AuxEntry),7), AuxEntry, plan);
+Check(auxCost > 0 && facilities.BuildTaxiway(plan, auxCost) && facilities.AuxiliaryRunwayLinked &&
+    facilities.CanUseAuxiliaryRunway(westFlight.node) && facilities.Depart(1, true), "connect and use the new runway");
+var automaticChoiceData = JsonSerializer.Deserialize<AirportData>(
+    JsonSerializer.Serialize(facilities.Data, contentOptions), contentOptions);
+var automaticChoiceFlight = automaticChoiceData.flights.Single(flight => flight.id == westFlight.id);
+automaticChoiceFlight.auxiliaryDeparture = automaticChoiceFlight.outbound = false;
+automaticChoiceFlight.state = FlightState.Ready;
+automaticChoiceFlight.route.Clear();
+automaticChoiceData.runwayAvailableAt = automaticChoiceData.time + 50;
+var automaticChoice = new AirportModel(automaticChoiceData);
+Check(automaticChoice.Depart(westFlight.id) && automaticChoiceFlight.auxiliaryDeparture &&
+    IsValidSave(automaticChoice.Data), "automatic routing can pick the secondary runway when the main queue is delayed");
+Check(!facilities.EditTaxiway(EdgeKey(AuxEntry, Node(X(AuxEntry), 2)), -1), "construction cannot strand a clearance already using 27L");
+while (westFlight.state != FlightState.TakingOff && facilities.Data.time < 160)
+    Advance(facilities, .1f);
+Check(facilities.RunwayFlight(true) == westFlight, "departing aircraft occupies 27L");
+var concurrentArrival = facilities.Spawn(true, true);
+Check(facilities.Assign(concurrentArrival.id, 2), "assign arrival while auxiliary runway is active");
+Advance(facilities, .1f);
+Check(facilities.RunwayFlight(false) == concurrentArrival && concurrentArrival.state == FlightState.Landing &&
+    facilities.RunwayFlight(true) == westFlight, "independent runways support simultaneous takeoff and landing");
+
+string simultaneous = JsonSerializer.Serialize(facilities.Data, contentOptions);
+var restoredFacilities = new AirportModel(JsonSerializer.Deserialize<AirportData>(simultaneous, contentOptions));
+Check(restoredFacilities.RunwayFlight(false)?.id == concurrentArrival.id && restoredFacilities.RunwayFlight(true)?.id == westFlight.id &&
+    restoredFacilities.TerminalCount == 3 && restoredFacilities.AuxiliaryRunwayLinked,
+    "save restores both runway reservations and terminals");
+Advance(restoredFacilities, 5f);
+Check(restoredFacilities.RunwayFlight(true) == null && restoredFacilities.RunwayFlight(false)?.id == concurrentArrival.id &&
+    restoredFacilities.Data.flightsHandled == 35, "releasing 27L cannot release the primary runway or count twice");
+var invalidFacilities = JsonSerializer.Deserialize<AirportData>(simultaneous, contentOptions);
+invalidFacilities.flights.Single(flight => flight.id == westFlight.id).auxiliaryDeparture = false;
+Check(!IsValidSave(invalidFacilities), "restoration rejects two occupants on the primary runway");
+invalidFacilities = JsonSerializer.Deserialize<AirportData>(simultaneous, contentOptions);
+invalidFacilities.auxiliaryRunway = false;
+Check(!IsValidSave(invalidFacilities), "restoration rejects a flight or taxiway assigned to an unbuilt runway");
+Console.WriteLine("PASS terminals, facility costs, and simultaneous independent runways with save restoration");
+
+foreach (AirportSite site in Enum.GetValues(typeof(AirportSite)))
+{
+    var upgraded = new AirportModel(4, site);
+    upgraded.Data.stage = AirportStage.Hub;
+    upgraded.Data.flightsHandled = 34;
+    upgraded.Data.budget = 100;
+    Check(upgraded.BuildFacility(AirportFacility.DepartureRunway), "late runway opens on " + site);
+    int costToRunway = upgraded.Plan(Node(X(AuxEntry), 7), AuxEntry, plan);
+    Check(costToRunway > 0 && upgraded.BuildTaxiway(plan, costToRunway) && upgraded.AuxiliaryRunwayLinked &&
+        IsValidSave(upgraded.Data), "each site can link and restore its later departure runway: " + site);
+}
+Console.WriteLine("PASS late runway access on all six sites");
+
 foreach (AirportSite site in Enum.GetValues(typeof(AirportSite)))
 {
     var variant = new AirportModel(42, site);

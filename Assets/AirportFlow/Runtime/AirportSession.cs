@@ -33,6 +33,8 @@ namespace AirportFlow
         internal bool Welcome { get; private set; }
         internal bool PauseMenu { get; private set; }
         internal bool ControlMenu { get; private set; }
+        internal bool FacilityMenu { get; private set; }
+        internal AirportFacility? PendingFacility { get; private set; }
         internal bool UpdatesMenu { get; private set; }
         internal AirportContentUpdates ContentUpdates { get; private set; }
         internal bool TrafficMenu { get; private set; }
@@ -658,10 +660,11 @@ namespace AirportFlow
             hud.Refresh();
         }
 
-        internal void ClearDeparture(int id)
+        internal void ClearDeparture(int id, bool auxiliary = false)
         {
             if (Model.FindFlight(id)?.state != FlightState.Ready) return;
-            Feedback(Model.Depart(id), "Departure clearance issued.", "Connect this gate to the runway entry first.");
+            Feedback(Model.Depart(id, auxiliary), "Departure clearance issued.",
+                auxiliary ? "Connect this gate to runway 27L first." : "Connect this gate to a runway entry first.");
         }
 
         internal void SetTool(Tool tool)
@@ -784,9 +787,39 @@ namespace AirportFlow
         {
             if (visible) CancelDraft();
             Menu = visible;
-            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = ConfirmRestart = false;
+            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = false;
+            PendingFacility = null;
             CancelGesture();
             if (visible) Save();
+            hud.Refresh();
+        }
+
+        internal void ShowFacilities()
+        {
+            ShowMenu(true);
+            FacilityMenu = true;
+            hud.Refresh();
+        }
+
+        internal void StageFacility(AirportFacility facility)
+        {
+            if (!FacilityMenu || !Model.CanBuildFacility(facility)) return;
+            PendingFacility = facility;
+            hud.Refresh();
+        }
+
+        internal void CancelFacility()
+        {
+            PendingFacility = null;
+            hud.Refresh();
+        }
+
+        internal void ConfirmFacility()
+        {
+            if (!FacilityMenu || !PendingFacility.HasValue) return;
+            var facility = PendingFacility.Value;
+            PendingFacility = null;
+            Feedback(Model.BuildFacility(facility), "Facility opened.", "This facility cannot be built yet.", 1);
             hud.Refresh();
         }
 
@@ -863,7 +896,8 @@ namespace AirportFlow
             Selected = SelectedGate = 0;
             SelectedEdge = -1;
             CanAutoStart = Paused = true;
-            Welcome = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = ConfirmRestart = Menu = false;
+            Welcome = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = Menu = false;
+            PendingFacility = null;
             TrafficStudy = new TrafficComparison();
             LargeGate = MediumGate = false;
             CancelGesture();

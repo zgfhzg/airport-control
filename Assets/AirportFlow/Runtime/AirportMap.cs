@@ -30,7 +30,11 @@ namespace AirportFlow
         private static readonly Color SelectedTint = AirportHud.ColorOf("#91c4e8");
         private static readonly Color RouteTint = AirportHud.ColorOf("#b5daf3");
         private AirportModel previous;
-        private int revision = -1;
+        private int revision = -1, gridRevision = -1;
+        private SpriteRenderer auxiliaryStrip, terminalB, terminalC;
+        private Text terminalBLabel, terminalCLabel;
+        private static readonly Vector3 WestTerminal = new Vector3(1.69f, 5.35f);
+        private static readonly Vector3 EastTerminal = new Vector3(18.3f, 2.65f);
         private float nextGroundPaint;
         private AirportSession.Tool previousTool;
 
@@ -167,10 +171,9 @@ namespace AirportFlow
                 var display = Reveal(edge.Key, tint);
                 if (tile.color != display) tile.color = display;
                 if (!layoutChanged) continue;
-                if (edge.a == AirportModel.Entry || edge.b == AirportModel.Entry ||
-                    edge.a == AirportModel.Exit || edge.b == AirportModel.Exit)
+                if (AirportModel.RunwayNode(edge.a) || AirportModel.RunwayNode(edge.b))
                 {
-                    bool runwayAtStart = edge.a == AirportModel.Entry || edge.a == AirportModel.Exit;
+                    bool runwayAtStart = AirportModel.RunwayNode(edge.a);
                     Vector3 start = Position(runwayAtStart ? edge.b : edge.a);
                     Vector3 end = Position(runwayAtStart ? edge.a : edge.b);
                     var hold = Acquire(runwayHolds, holdsUsed++, null, "Runway holding position", Asset("RunwayHold"), 4);
@@ -190,11 +193,12 @@ namespace AirportFlow
                 HideFrom(tiles, tileId);
                 HideFrom(arrows, arrowsUsed);
                 HideFrom(runwayHolds, holdsUsed);
+                PaintFacilities(model);
             }
             for (int i = 0; i < model.Data.gates.Count; i++)
             {
                 var gate = model.Data.gates[i];
-                var pad = layoutChanged ? Acquire(pads, i, session.gate, "Gate " + gate.Code, Asset("Gate"), 5) : pads[i];
+                var pad = layoutChanged ? Acquire(pads, i, session.gate, "Gate " + model.GateLabel(gate), Asset("Gate"), 5) : pads[i];
                 if (layoutChanged)
                 {
                     pad.transform.localPosition = Position(gate.node);
@@ -202,7 +206,7 @@ namespace AirportFlow
                     if (i == gateLabels.Count) gateLabels.Add(Marker());
                     Text marker = gateLabels[i];
                     marker.gameObject.SetActive(true);
-                    marker.text = gate.Code;
+                    marker.text = model.GateLabel(gate);
                     marker.color = AirportHud.ColorOf("#fffcef");
                 }
                 var flight = model.FindFlight(gate.owner);
@@ -216,6 +220,31 @@ namespace AirportFlow
                 for (int i = model.Data.gates.Count; i < gateLabels.Count; i++) gateLabels[i].transform.parent.gameObject.SetActive(false);
             }
             hasLayout = true;
+        }
+
+        private void PaintFacilities(AirportModel model)
+        {
+            if (model.HasAuxiliaryRunway && !auxiliaryStrip)
+            {
+                auxiliaryStrip = AddSprite(world, "Departure runway 27L", Asset("RunwayAux"),
+                    new Vector3(9.5f, .65f), 1);
+                auxiliaryStrip.transform.localScale = new Vector3(.70f, .84f, 1f);
+            }
+            if (auxiliaryStrip) auxiliaryStrip.gameObject.SetActive(model.HasAuxiliaryRunway);
+            PaintAnnex(model.TerminalCount >= 2, WestTerminal, "TERM B", ref terminalB, ref terminalBLabel);
+            PaintAnnex(model.TerminalCount >= 3, EastTerminal, "TERM C", ref terminalC, ref terminalCLabel);
+        }
+
+        private void PaintAnnex(bool built, Vector3 position, string label, ref SpriteRenderer sprite, ref Text marker)
+        {
+            if (built && !sprite)
+            {
+                sprite = AddSprite(world, label, Asset("TerminalAnnex"), position, 0);
+                marker = Marker();
+                marker.text = label;
+            }
+            if (sprite) sprite.gameObject.SetActive(built);
+            if (marker && !built) marker.transform.parent.gameObject.SetActive(false);
         }
 
         private Color Reveal(int id, Color settled)
@@ -258,6 +287,14 @@ namespace AirportFlow
                 dot.transform.localPosition = new Vector3(x, y);
                 dot.transform.localScale = Vector3.one * 1.45f;
             }
+            if (session.Model.HasAuxiliaryRunway && session.Mode == AirportSession.Tool.Build)
+            {
+                var access = Acquire(grid, index++, null, "Runway 27L connection", Asset("White"), 2);
+                access.color = AirportHud.ColorOf("#efce79");
+                access.transform.localPosition = Position(AirportModel.AuxEntry);
+                access.transform.localScale = Vector3.one * 3.2f;
+            }
+            HideFrom(grid, index);
         }
 
         private SpriteRenderer draftMarker;
@@ -348,6 +385,11 @@ namespace AirportFlow
             if (flight.state == FlightState.TakingOff)
             {
                 float p = Mathf.Clamp01(flight.age / flight.RunwayTime);
+                if (flight.auxiliaryDeparture)
+                {
+                    angle = 180f;
+                    return new Vector3(Mathf.Lerp(17f, .8f, p * p), Mathf.Lerp(1f, .65f, p * 6f));
+                }
                 return new Vector3(Mathf.Lerp(5, 25.5f, p * p), Mathf.Lerp(9.59f, 10.2f, p * 5f) + Mathf.Max(0, p - .7f) * 1.4f);
             }
             Vector3 from = Position(flight.node);
@@ -497,11 +539,14 @@ namespace AirportFlow
                 nextGroundPaint = Time.unscaledTime + .16f;
                 PaintGround(model, layoutChanged);
             }
-            if (session.Mode != previousTool)
+            if (session.Mode != previousTool || gridRevision != revision)
             {
                 previousTool = session.Mode;
+                gridRevision = revision;
                 PaintGrid();
             }
+            if (model.TerminalCount >= 2 && terminalBLabel) PlaceMarker(terminalBLabel, WestTerminal);
+            if (model.TerminalCount >= 3 && terminalCLabel) PlaceMarker(terminalCLabel, EastTerminal);
             for (int i = 0; i < model.Data.gates.Count; i++)
                 PlaceMarker(gateLabels[i], Position(model.Data.gates[i].node) + Vector3.down * .58f);
             removed.Clear();

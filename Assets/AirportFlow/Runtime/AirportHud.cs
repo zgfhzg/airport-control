@@ -22,7 +22,8 @@ namespace AirportFlow
         private readonly RectTransform top, footer, modalRoot, modalCard;
         private readonly Text rating, time, score, budget, pauseLabel, speedLabel, runway, selection, hint, status, best, trafficLoad, points;
         private readonly Image timeIcon;
-        private readonly Button focusButton;
+        private readonly Button focusButton, facilityButton;
+        private readonly Text auxiliaryStatus;
         private readonly RectTransform draftPanel, buildBubble;
         private readonly Text draftText, bubbleText;
         private readonly CanvasGroup modalFade, pointsFade, highlightFade;
@@ -141,6 +142,10 @@ namespace AirportFlow
             trafficBox.pivot = new Vector2(0, 1);
             Panel(trafficBox, new Color32(241, 246, 249, 230), false, 8);
             trafficLoad = Label(trafficBox, "", 15, TextAnchor.MiddleCenter, Ink, true);
+            var auxiliaryBox = Box(Safe, "Departure runway status", 539, -138, 280, 36, 0, 1);
+            auxiliaryBox.pivot = new Vector2(0, 1);
+            Panel(auxiliaryBox, new Color32(50, 69, 88, 235), false, 8);
+            auxiliaryStatus = Label(auxiliaryBox, "", 16, TextAnchor.MiddleCenter, White, true);
             var messagePod = Box(Safe, "Airfield message", 0, 156, 640, 44, .5f, 0);
             Panel(messagePod, new Color32(241, 238, 231, 238), false, 18);
             status = Label(messagePod, "", 16, TextAnchor.MiddleCenter, Ink, true);
@@ -165,6 +170,9 @@ namespace AirportFlow
             var gateToggle = MakeButton(Box(footer, "Gate type", 481, 0, 144, 106, 0, .5f),
                 "SMALL GATE", session.CycleGateKind, false, out gateKind);
             gateToggle.gameObject.SetActive(false);
+            facilityButton = MakeButton(Box(footer, "Airport facilities", 632, 0, 190, 106, 0, .5f),
+                "FACILITIES", session.ShowFacilities, true, out _);
+            facilityButton.gameObject.SetActive(false);
             MakeButton(Right(footer, 6, 0, 108, 106), "FIT", session.ResetMap, false, out _);
             focusButton = MakeButton(Box(footer, "Focus aircraft", 482, 0, 142, 106, 0, .5f),
                 "LOCATE", session.FocusSelected, true, out _);
@@ -435,7 +443,7 @@ namespace AirportFlow
             ((Image)row.button.targetGraphic).color = f.id == session.Selected ? ColorOf("#c9deed") : ColorOf("#eff3f5");
             Set(row.label, f.Code);
             Set(row.subtitle, (f.priorityRequest ? "PRIORITY  /  " : f.large ? "HEAVY  /  " : f.medium ? "MED  /  " : "SMALL  /  ") + State(f));
-            Set(row.indicator, f.InAir ? Clock(Mathf.Ceil(f.fuel)) : f.state == FlightState.Ready ? "READY" : "A" + f.gate);
+            Set(row.indicator, f.InAir ? Clock(Mathf.Ceil(f.fuel)) : f.state == FlightState.Ready ? "READY" : f.auxiliaryDeparture ? "27L" : session.Model.GateLabel(session.Model.FindGate(f.gate)));
             row.indicator.color = f.InAir && f.fuel < 21 ? Coral : Slate;
         }
 
@@ -500,10 +508,8 @@ namespace AirportFlow
             timeIcon.sprite = AirportMap.Asset(session.Paused ? "IconPlay" : "IconPause");
             Set(speedLabel, session.Speed + "×");
             int inbound = 0, outbound = 0, holding = 0, runwayQueue = 0, taxiQueue = 0;
-            Flight usingRunway = null;
             foreach (var f in data.flights)
             {
-                if (f.OnRunway) usingRunway = f;
                 if (f.state == FlightState.Holding || f.state == FlightState.LandingQueued) holding++;
                 if (f.state == FlightState.LandingQueued || f.state == FlightState.TakeoffQueued) runwayQueue++;
                 if (f.state == FlightState.Waiting) taxiQueue++;
@@ -528,7 +534,16 @@ namespace AirportFlow
             LayoutList(arrivalList, inbound);
             LayoutList(departureList, outbound);
             infoPanel.anchoredPosition = new Vector2(-18, -143 - departureList.root.sizeDelta.y);
-            runway.transform.parent.gameObject.SetActive(usingRunway != null || model.RunwayExitBlocked);
+            var usingRunway = model.RunwayFlight(false);
+            runway.transform.parent.gameObject.SetActive(usingRunway != null || model.RunwayExitBlocked || model.HasAuxiliaryRunway);
+            auxiliaryStatus.transform.parent.gameObject.SetActive(model.HasAuxiliaryRunway);
+            if (model.HasAuxiliaryRunway)
+            {
+                var usingAuxiliary = model.RunwayFlight(true);
+                Set(auxiliaryStatus, "RWY 27L   •   " + (usingAuxiliary != null ? usingAuxiliary.Code :
+                    !model.AuxiliaryRunwayLinked ? "LINK TAXIWAY" :
+                    data.time < data.auxiliaryRunwayAvailableAt ? "SEPARATION" : "DEPARTURES"));
+            }
             trafficLoad.transform.parent.gameObject.SetActive(session.Zoom > 1.05f || advisory.Length > 0 || model.ArrivalWave || model.CurrentBottleneck != Bottleneck.None);
             Set(runway, usingRunway != null ? "RWY 09/27   •   " + usingRunway.Code :
                 data.time < data.runwayAvailableAt ? "RWY 09/27   •   SEPARATION" :
@@ -540,6 +555,7 @@ namespace AirportFlow
                 toolCaptions[i].color = toolIcons[i].color = selected ? Ink : White;
             }
             gateKind.transform.parent.gameObject.SetActive(session.Mode == AirportSession.Tool.Gate);
+            facilityButton.gameObject.SetActive(session.Mode == AirportSession.Tool.Gate);
             Set(gateKind, (session.LargeGate ? "LARGE   " : session.MediumGate ? "MEDIUM   " : "SMALL   ") + model.GateCost(session.MediumGate, session.LargeGate));
             status.transform.parent.gameObject.SetActive(!session.HasDraft);
             if (Time.unscaledTime >= hintUntil || session.HasDraft) hint.transform.parent.gameObject.SetActive(false);
@@ -663,22 +679,20 @@ namespace AirportFlow
                     {
                         if (!model.CanAssign(flight, target)) continue;
                         int id = target.id;
-                        Detail(i++, target.Code, () => session.SelectGate(id));
+                        Detail(i++, model.GateLabel(target), () => session.SelectGate(id));
                         if (i == detail.Length) break;
                     }
                     if (i == 0) Set(selection, flight.Code + "  /  No gate ready");
                 }
-                if (flight.state == FlightState.Ready)
-                    Detail(0, "CLEAR\nTAKEOFF", () => session.ClearDeparture(flight.id));
+                if (flight.state == FlightState.Ready) PaintDepartureActions(model, flight);
                 if (flight.state == FlightState.Servicing)
                     Set(selection, flight.Code + "  /  " + ServiceStatus(flight, model));
             }
             else if (gate != null)
             {
                 var occupant = model.FindFlight(gate.owner);
-                Set(selection, gate.Code + "  /  " + (occupant != null ? (occupant.state == FlightState.Servicing ? ServiceStatus(occupant, model) : State(occupant)) : model.GateConnected(gate) ? "Available" : "Disconnected"));
-                if (occupant?.state == FlightState.Ready)
-                    Detail(0, "CLEAR\nTAKEOFF", () => session.ClearDeparture(occupant.id));
+                Set(selection, model.GateLabel(gate) + "  /  " + (occupant != null ? (occupant.state == FlightState.Servicing ? ServiceStatus(occupant, model) : State(occupant)) : model.GateConnected(gate) ? "Available" : "Disconnected"));
+                if (occupant?.state == FlightState.Ready) PaintDepartureActions(model, occupant);
             }
             else
             {
@@ -688,6 +702,13 @@ namespace AirportFlow
                 Detail(2, DirectionLabel(taxiway.b, taxiway.a), () => session.EditDirection(2));
                 Detail(3, "REMOVE", () => session.EditDirection(-1));
             }
+        }
+
+        private void PaintDepartureActions(AirportModel model, Flight flight)
+        {
+            bool auxiliary = model.CanUseAuxiliaryRunway(flight.node);
+            Detail(0, auxiliary ? "AUTO\nRUNWAY" : "CLEAR\nTAKEOFF", () => session.ClearDeparture(flight.id));
+            if (auxiliary) Detail(1, "TAKEOFF\n27L", () => session.ClearDeparture(flight.id, true));
         }
 
         private static string DirectionLabel(int from, int to)
@@ -733,6 +754,49 @@ namespace AirportFlow
                 study.Baseline.HasValue ? "MEASURE AFTER CHANGES" : "MEASURE BASELINE", study.Measuring ? null : (Action)session.StartTrafficSample);
             ModalAction(1, "BACK", () => session.ShowTraffic(false));
             ModalAction(2, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
+        }
+
+        private static string FacilityName(AirportFacility facility) => facility switch
+        {
+            AirportFacility.TerminalB => "TERMINAL B",
+            AirportFacility.TerminalC => "TERMINAL C",
+            _ => "DEPARTURE RUNWAY 27L"
+        };
+
+        private void PaintFacility(AirportModel model, AirportFacility facility, int index)
+        {
+            string name = FacilityName(facility);
+            int requiredStage = AirportModel.FacilityStage(facility);
+            int cost = AirportModel.FacilityCost(facility);
+            string status = model.HasFacility(facility) ? "OPEN" :
+                model.StageIndex + 1 < requiredStage ? "STAGE " + requiredStage :
+                facility == AirportFacility.TerminalC && model.TerminalCount < 2 ? "OPEN TERMINAL B FIRST" :
+                model.Data.budget < cost ? "NEED " + cost + " BUILD" : cost + " BUILD";
+            ModalAction(index, name + "   /   " + status,
+                model.CanBuildFacility(facility) ? () => session.StageFacility(facility) : (Action)null);
+        }
+
+        private void PaintFacilities(AirportModel model)
+        {
+            if (session.PendingFacility.HasValue)
+            {
+                var facility = session.PendingFacility.Value;
+                Set(modalHeading, "Confirm construction");
+                Set(modalBody, FacilityName(facility) + "   /   " + AirportModel.FacilityCost(facility) + " BUILD\n" +
+                    (facility == AirportFacility.DepartureRunway
+                        ? "Connect the south entry with a taxiway to use it."
+                        : "Ground service at assigned gates takes 15% less time."));
+                ModalAction(0, "BUILD FACILITY", model.CanBuildFacility(facility) ? (Action)session.ConfirmFacility : null);
+                ModalAction(1, "CANCEL", session.CancelFacility);
+                return;
+            }
+            Set(modalHeading, "Airport facilities");
+            Set(modalBody, model.TerminalCount + " terminals · " + (model.HasAuxiliaryRunway ? 2 : 1) +
+                " runways\nTerminal B serves the west apron. Terminal C serves the east apron.");
+            PaintFacility(model, AirportFacility.TerminalB, 0);
+            PaintFacility(model, AirportFacility.TerminalC, 1);
+            PaintFacility(model, AirportFacility.DepartureRunway, 2);
+            ModalAction(3, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
         }
 
         private void PaintModal(AirportModel model)
@@ -799,6 +863,11 @@ namespace AirportFlow
             if (session.TrafficMenu)
             {
                 PaintTraffic(model);
+                return;
+            }
+            if (session.FacilityMenu)
+            {
+                PaintFacilities(model);
                 return;
             }
             if (session.UpdatesMenu)

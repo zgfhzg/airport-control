@@ -150,8 +150,8 @@ namespace AirportFlow
                 if (gate.owner != 0 || !Compatible(flight, gate) ||
                     !FindRoute(Exit, gate.node, flight.id, false, scratchRoute)) continue;
                 float arrival = distance[gate.node];
-                if (!FindRoute(gate.node, Entry, flight.id, false, scratchRoute)) continue;
-                float cost = (arrival + distance[Entry]) / flight.TaxiSpeed;
+                if (!FindDepartureRoute(gate.node, flight.id, scratchRoute, out _, out float departure)) continue;
+                float cost = (arrival + departure) / flight.TaxiSpeed;
                 availableGates.Add((gate, cost));
                 if (gate.medium) freeMedium++;
             }

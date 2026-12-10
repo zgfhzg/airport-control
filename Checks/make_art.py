@@ -191,6 +191,28 @@ for x, number, angle in ((114, "09", -90), (1205, "27", 90)):
     runway.alpha_composite(digit.rotate(angle), (x - 25, 24))
 runway.save(ROOT/"Runway.png", optimize=True)
 
+auxiliary = runway.copy()
+r = ImageDraw.Draw(auxiliary)
+for x, number, angle in ((114, "09R", -90), (1205, "27L", 90)):
+    r.rectangle((x-25, 20, x+25, 79), fill="#424b53")
+    digit = Image.new("RGBA", (59, 59))
+    lettering(ImageDraw.Draw(digit), (29, 29), number, 23, "#f3eee5")
+    auxiliary.alpha_composite(digit.rotate(angle), (x-29, 20))
+auxiliary.save(ROOT/"RunwayAux.png", optimize=True)
+
+annex = Image.new("RGBA", (151, 84))
+d = ImageDraw.Draw(annex)
+d.rounded_rectangle((6, 11, 150, 82), radius=7, fill=(49, 61, 69, 127))
+d.rounded_rectangle((1, 2, 143, 74), radius=7, fill="#d0d5d5", outline="#f2eee4", width=3)
+d.rounded_rectangle((6, 22, 138, 43), radius=4, fill="#4e6c83", outline="#829baa", width=2)
+for x in range(12, 133, 12):
+    d.line((x, 24, x, 41), fill="#a7bbc6", width=2)
+    d.line((x, 47, x, 69), fill="#adb6ba")
+for x in (16, 109):
+    d.rounded_rectangle((x, 51, x+18, 65), radius=2, fill="#eef1eb", outline="#a0acb2")
+    d.line((x+3, 56, x+15, 56), fill="#a0acb2")
+annex.save(ROOT/"TerminalAnnex.png", optimize=True)
+
 def plane(name, kind):
     scale = 3
     sprite = Image.new("RGBA", (104*scale, 104*scale))

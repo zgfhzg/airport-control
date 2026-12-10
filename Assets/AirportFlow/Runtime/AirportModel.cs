@@ -14,7 +14,7 @@ namespace AirportFlow
     public sealed class Flight
     {
         public int id, gate, node = -1, next = -1;
-        public bool medium, large, outbound, priorityRequest;
+        public bool medium, large, outbound, priorityRequest, auxiliaryDeparture;
         public float serviceDuration;
         public int bufferNodePlusOne, tailNodePlusOne;
         public float tailUntil, holdingEnteredAt, approachAgeAtHolding;
@@ -54,7 +54,9 @@ namespace AirportFlow
     {
         public int version = 1, random, nextId = 1, budget = AirportBalance.InitialBudget, score, flightsHandled, passengers, diversions, gateCredits;
         public float time, nextSpawn = 24f, rating = 100f, runwayAvailableAt, serviceFactor = 1f;
-        public int holdingUpgrades, runwayUpgrades, serviceUpgrades, waveRemaining;
+        public int holdingUpgrades, runwayUpgrades, serviceUpgrades, waveRemaining, extraTerminals;
+        public bool auxiliaryRunway;
+        public float auxiliaryRunwayAvailableAt;
         public float gatePressure, trafficPressure, demandPressure, runwayPressure, nextWaveAt;
         public float gateStress, runwayStress, taxiStress, holdingStress;
         public bool reward, automatic;
@@ -75,7 +77,7 @@ namespace AirportFlow
     {
         public const int Columns = 25, Rows = 15;
         public const float Step = .05f, HoldingSeconds = 75f;
-        public const int Entry = 10 * Columns + 5, Exit = 10 * Columns + 20;
+        public const int Entry = 10 * Columns + 5, Exit = 10 * Columns + 20, AuxEntry = Columns + 17;
         public readonly AirportData Data;
         public readonly HashSet<int> Congestion = new HashSet<int>();
         public readonly HashSet<int> Deadlock = new HashSet<int>();
@@ -118,7 +120,8 @@ namespace AirportFlow
         private static bool ValidNode(int node) => node >= 0 && node < Nodes;
         private static int GridDistance(int a, int b) => Math.Abs(X(a) - X(b)) + Math.Abs(Y(a) - Y(b));
         private static bool InBuildZone(int node) => ValidNode(node) && X(node) >= 3 && X(node) <= 22 && Y(node) >= 2 && Y(node) <= 9;
-        private static bool CanConnect(int node) => InBuildZone(node) || node == Entry || node == Exit;
+        internal static bool RunwayNode(int node) => node == Entry || node == Exit || node == AuxEntry;
+        private static bool CanConnect(int node) => InBuildZone(node) || RunwayNode(node);
 
         private static AirportData NewAirport(int seed, AirportSite site)
         {
@@ -158,13 +161,17 @@ namespace AirportFlow
             Array.Clear(nodeOwners, 0, nodeOwners.Length);
             edgeOwners.Clear();
             active.Clear();
-            runwayOwner = 0;
+            runwayOwner = auxiliaryRunwayOwner = 0;
             Array.Clear(nodeClearUntil, 0, nodeClearUntil.Length);
             foreach (var flight in Data.flights)
             {
                 active.Add(flight.id, flight);
                 flight.routeRevision = LayoutRevision;
-                if (flight.OnRunway) runwayOwner = flight.id;
+                if (flight.OnRunway)
+                {
+                    if (flight.auxiliaryDeparture) auxiliaryRunwayOwner = flight.id;
+                    else runwayOwner = flight.id;
+                }
                 if (flight.tailNodePlusOne > 0)
                 {
                     int tail = flight.tailNodePlusOne - 1;
@@ -265,7 +272,7 @@ namespace AirportFlow
                     bool forward = edge.a == node;
                     if (direction < 0 || (forward && direction == 2) || (!forward && direction == 1)) continue;
                     int next = forward ? edge.b : edge.a;
-                    if (next == excludedNode || next == secondExcludedNode || visited[next] || (next != end && (next == Entry || next == Exit || GateAt(next) != null))) continue;
+                    if (next == excludedNode || next == secondExcludedNode || visited[next] || (next != end && (RunwayNode(next) || GateAt(next) != null))) continue;
                     int nodeOwner = nodeOwners[next];
                     edgeOwners.TryGetValue(edge.Key, out var edgeOwner);
                     float clearance = nodeOwner == owner && owner != 0 ? 0f : Math.Max(0f, nodeClearUntil[next] - Data.time);
@@ -288,13 +295,9 @@ namespace AirportFlow
 
         public bool GateConnected(Gate gate)
         {
-            if (connectivityRevision != LayoutRevision)
-            {
-                Flood(Exit, false, reachableFromExit);
-                Flood(Entry, true, reachableToEntry);
-                connectivityRevision = LayoutRevision;
-            }
-            return reachableFromExit[gate.node] && reachableToEntry[gate.node];
+            RefreshRunwayConnectivity();
+            return reachableFromExit[gate.node] && (reachableToEntry[gate.node] ||
+                (Data.auxiliaryRunway && reachableToAux[gate.node]));
         }
 
         public bool Assign(int flightId, int gateId)
@@ -307,21 +310,27 @@ namespace AirportFlow
             flight.gate = gate.id;
             flight.routeRevision = LayoutRevision;
             Transition(flight, FlightState.LandingQueued);
-            Emit(flight.Code + " assigned to " + gate.Code + ".");
+            Emit(flight.Code + " assigned to " + GateLabel(gate) + ".");
             Cue?.Invoke(AirportCue.Gate);
             return true;
         }
 
-        public bool Depart(int id)
+        public bool Depart(int id, bool useAuxiliary = false)
         {
             var flight = FindFlight(id);
-            if (Ended || flight == null || flight.state != FlightState.Ready ||
-                !FindRoute(flight.node, Entry, id, false, flight.route)) return false;
+            if (Ended || flight == null || flight.state != FlightState.Ready) return false;
+            bool auxiliary = useAuxiliary;
+            if (useAuxiliary)
+            {
+                if (!HasAuxiliaryRunway || !FindRoute(flight.node, AuxEntry, id, false, flight.route)) return false;
+            }
+            else if (!FindDepartureRoute(flight.node, id, flight.route, out auxiliary, out _)) return false;
+            flight.auxiliaryDeparture = auxiliary;
             flight.routeRevision = LayoutRevision;
             flight.outbound = true;
             flight.taxiSeconds = 0;
             Transition(flight, FlightState.TaxiOut);
-            Emit(flight.Code + " cleared for takeoff.");
+            Emit(flight.Code + (auxiliary ? " cleared for takeoff on 27L." : " cleared for takeoff."));
             return true;
         }
 
@@ -329,10 +338,10 @@ namespace AirportFlow
         {
             plan.Clear();
             if (!SiteConnection(start) || !SiteConnection(end) || start == end) return -1;
-            if (Y(end) == 10) { int swap = start; start = end; end = swap; }
+            if (RunwayNode(end)) { int swap = start; start = end; end = swap; }
             int x = X(start), y = Y(start), tx = X(end), ty = Y(end);
             plan.Add(start);
-            bool verticalFirst = y == 10;
+            bool verticalFirst = RunwayNode(start);
             int midX = verticalFirst ? x : tx, midY = verticalFirst ? ty : y;
             Walk(plan, ref x, ref y, midX, midY);
             Walk(plan, ref x, ref y, tx, ty);
@@ -404,7 +413,7 @@ namespace AirportFlow
             Data.budget -= cost;
             if (!large && Data.gateCredits > 0) Data.gateCredits--;
             LayoutRevision++;
-            Emit(gate.Code + " added to the apron.");
+            Emit(GateLabel(gate) + " added to the apron.");
             Cue?.Invoke(AirportCue.Expansion);
             return true;
         }
@@ -430,7 +439,7 @@ namespace AirportFlow
                     source = to;
                 }
                 int origin = prefix == 0 ? (flight.InAir ? Exit : flight.node) : flight.route[prefix - 1];
-                int goal = flight.outbound ? Entry : FindGate(flight.gate).node;
+                int goal = flight.outbound ? DepartureNode(flight) : FindGate(flight.gate).node;
                 bool hadRoute = usesLink || (flight.route.Count == 0 && FindRoute(origin, goal, flight.id, false, scratchRoute));
                 if (!hadRoute) continue;
                 // A new route begins after the committed leg(s), so it cannot loop through that prefix.
@@ -446,8 +455,8 @@ namespace AirportFlow
             // The arrival route does not contain the gate's future departure path.
             foreach (var gate in Data.gates)
             {
-                if (gate.owner == 0 || !FindRoute(gate.node, Entry, gate.owner, false, scratchRoute)) continue;
-                if (!FindRoute(gate.node, Entry, gate.owner, false, scratchRoute, editedEdge: key, editedDirection: direction))
+                if (gate.owner == 0 || !FindDepartureRoute(gate.node, gate.owner, scratchRoute, out _, out _)) continue;
+                if (!FindDepartureRoute(gate.node, gate.owner, scratchRoute, out _, out _, key, direction))
                     return false;
             }
             if (direction < 0) Data.taxiways.Remove(edge);
@@ -467,7 +476,7 @@ namespace AirportFlow
         {
             flight.taxiSeconds += dt;
             var gate = FindGate(flight.gate);
-            int goal = flight.outbound ? Entry : gate.node;
+            int goal = flight.outbound ? DepartureNode(flight) : gate.node;
             if (flight.next >= 0)
             {
                 flight.progress += dt * flight.TaxiSpeed;
@@ -520,14 +529,16 @@ namespace AirportFlow
             return flight.age + directional + urgency + (flight.InAir && flight.priorityRequest ? 36f : 0f) + Math.Max(0, flight.age - 24f) * 2f;
         }
 
-        private void ScheduleRunway()
+        private void ScheduleRunway(bool auxiliary)
         {
-            if (InspectionActive || runwayOwner != 0 || Data.time < Data.runwayAvailableAt) return;
+            if (auxiliary ? !Data.auxiliaryRunway || auxiliaryRunwayOwner != 0 || Data.time < Data.auxiliaryRunwayAvailableAt :
+                InspectionActive || runwayOwner != 0 || Data.time < Data.runwayAvailableAt) return;
             Flight winner = null;
             float priority = float.NegativeInfinity;
             foreach (var flight in Data.flights)
             {
-                if (flight.state != FlightState.LandingQueued && flight.state != FlightState.TakeoffQueued) continue;
+                if (flight.auxiliaryDeparture != auxiliary ||
+                    (flight.state != FlightState.LandingQueued && flight.state != FlightState.TakeoffQueued)) continue;
                 float rank = RunwayPriority(flight);
                 if (rank <= priority) continue;
                 if (flight.state == FlightState.LandingQueued)
@@ -544,7 +555,8 @@ namespace AirportFlow
                 priority = rank;
             }
             if (winner == null) return;
-            runwayOwner = winner.id;
+            if (auxiliary) auxiliaryRunwayOwner = winner.id;
+            else runwayOwner = winner.id;
             if (winner.InAir)
             {
                 ReserveLanding(winner);
@@ -698,7 +710,11 @@ namespace AirportFlow
             }
             ApplyOperatingStress(dt);
             Data.rating = Math.Max(0, Data.rating);
-            if (!Ended && !Data.reward) ScheduleRunway();
+            if (!Ended && !Data.reward)
+            {
+                ScheduleRunway(false);
+                if (Data.auxiliaryRunway) ScheduleRunway(true);
+            }
         }
 
         private void RemoveFlight(int index, Flight flight)
@@ -722,7 +738,8 @@ namespace AirportFlow
                 data.gates.Count < 2 || data.gates.Count > Nodes || data.taxiways.Count > Nodes * 2 ||
                 data.flights.Count > 128 || data.nextId < 1 || data.budget < 0 || data.gateCredits < 0 ||
                 !Finite(data.time) || !Finite(data.nextSpawn) || !Finite(data.rating) || data.rating > 100 ||
-                !Finite(data.serviceFactor) || data.serviceFactor <= 0 || !Finite(data.runwayAvailableAt) ||
+                !Finite(data.serviceFactor) || data.serviceFactor <= 0 || !Finite(data.runwayAvailableAt) || !Finite(data.auxiliaryRunwayAvailableAt) ||
+                (!data.auxiliaryRunway && data.auxiliaryRunwayAvailableAt != 0) || data.extraTerminals < 0 || data.extraTerminals > 2 ||
                 !Finite(data.gatePressure) || !Finite(data.trafficPressure) || !Finite(data.demandPressure) || !Finite(data.runwayPressure) ||
                 !Finite(data.gateStress) || !Finite(data.runwayStress) || !Finite(data.taxiStress) || !Finite(data.holdingStress) ||
                 !Finite(data.nextWaveAt) || data.waveRemaining < 0 || data.waveRemaining > 3 ||
@@ -740,8 +757,9 @@ namespace AirportFlow
             foreach (var edge in data.taxiways)
             {
                 if (edge == null || !CanConnect(edge.a) || !CanConnect(edge.b) || GridDistance(edge.a, edge.b) != 1 ||
-                    (edge.a != Entry && edge.a != Exit && !AirportContent.SiteAllows(data.site, X(edge.a), Y(edge.a))) ||
-                    (edge.b != Entry && edge.b != Exit && !AirportContent.SiteAllows(data.site, X(edge.b), Y(edge.b))) ||
+                    (!data.auxiliaryRunway && (edge.a == AuxEntry || edge.b == AuxEntry)) ||
+                    (!RunwayNode(edge.a) && !FacilityTerrain(data, edge.a)) ||
+                    (!RunwayNode(edge.b) && !FacilityTerrain(data, edge.b)) ||
                     edge.direction < 0 || edge.direction > 2 || links.ContainsKey(edge.Key)) return false;
                 links.Add(edge.Key, edge);
             }
@@ -749,13 +767,13 @@ namespace AirportFlow
             var gateNodes = new HashSet<int>();
             foreach (var gate in data.gates)
             {
-                if (gate == null || (gate.large && !gate.medium) || !InBuildZone(gate.node) || !AirportContent.SiteAllows(data.site, X(gate.node), Y(gate.node)) || !gateNodes.Add(gate.node) ||
+                if (gate == null || (gate.large && !gate.medium) || !InBuildZone(gate.node) || !FacilityTerrain(data, gate.node) || !gateNodes.Add(gate.node) ||
                     gate.id < 1 || gate.id > data.gates.Count || gates.ContainsKey(gate.id)) return false;
                 gates.Add(gate.id, gate);
             }
             var flights = new Dictionary<int, Flight>();
             var reserved = new HashSet<int>();
-            int runwayUsers = 0;
+            int runwayUsers = 0, auxiliaryUsers = 0;
             foreach (var flight in data.flights)
             {
                 if (flight == null || (flight.large && !flight.medium) || flight.id < 1 || flight.id >= data.nextId || flights.ContainsKey(flight.id) ||
@@ -775,7 +793,8 @@ namespace AirportFlow
                     (!flight.InAir && flight.gate == 0) ||
                     (!flight.outbound && flight.gate != 0 && gates[flight.gate].owner != flight.id) ||
                     (!flight.InAir && flight.state != FlightState.TakingOff && flight.node == -1) ||
-                    (flight.OnRunway && ++runwayUsers > 1)) return false;
+                    (flight.auxiliaryDeparture && (!data.auxiliaryRunway || !flight.outbound)) ||
+                    (flight.OnRunway && (flight.auxiliaryDeparture ? ++auxiliaryUsers : ++runwayUsers) > 1)) return false;
                 var state = flight.state;
                 bool needsGate = state != FlightState.Holding && state != FlightState.Approaching;
                 bool outbound = state == FlightState.TaxiOut || state == FlightState.TakeoffQueued ||
@@ -785,7 +804,7 @@ namespace AirportFlow
                     (!needsGate && flight.route.Count != 0) ||
                     ((state == FlightState.Landing || state == FlightState.RunwayExit) &&
                         (flight.node != Exit || flight.next < 0)) ||
-                    (state == FlightState.TakeoffQueued && flight.node != Entry) ||
+                    (state == FlightState.TakeoffQueued && flight.node != DepartureNode(flight)) ||
                     (state == FlightState.TakingOff && flight.node != -1) ||
                     ((state == FlightState.AtGate || state == FlightState.Servicing || state == FlightState.Ready ||
                         state == FlightState.TakeoffQueued || state == FlightState.TakingOff) && flight.route.Count != 0) ||
@@ -799,6 +818,8 @@ namespace AirportFlow
                         ((state == FlightState.Ready || state == FlightState.Servicing || state == FlightState.AtGate) && flight.node != assigned.node) ||
                         (outbound && (assigned.owner == flight.id) != (flight.node == assigned.node))) return false;
                 }
+                if (!data.auxiliaryRunway && (flight.node == AuxEntry || flight.next == AuxEntry ||
+                    flight.tailNodePlusOne == AuxEntry + 1 || flight.bufferNodePlusOne == AuxEntry + 1)) return false;
                 if (flight.node != -1 && (!ValidNode(flight.node) || !reserved.Add(flight.node))) return false;
                 if (flight.next != -1 && (!ValidNode(flight.next) || !reserved.Add(flight.next) ||
                     flight.route.Count == 0 || flight.route[0] != flight.next)) return false;
@@ -810,12 +831,13 @@ namespace AirportFlow
                 var routeNodes = new HashSet<int> {current};
                 foreach (int next in flight.route)
                 {
-                    if (!ValidNode(current) || !ValidNode(next) || !routeNodes.Add(next) ||
+                    if (!ValidNode(current) || !ValidNode(next) || (RunwayNode(next) && (!outbound || next != DepartureNode(flight))) ||
+                        !routeNodes.Add(next) ||
                         !links.TryGetValue(EdgeKey(current, next), out var edge) ||
                         (edge.a == current ? edge.direction == 2 : edge.direction == 1)) return false;
                     current = next;
                 }
-                if (flight.route.Count > 0 && (!needsGate || current != (flight.outbound ? Entry : gates[flight.gate].node)))
+                if (flight.route.Count > 0 && (!needsGate || current != (flight.outbound ? DepartureNode(flight) : gates[flight.gate].node)))
                     return false;
                 flights.Add(flight.id, flight);
             }

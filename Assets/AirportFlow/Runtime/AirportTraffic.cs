@@ -11,12 +11,13 @@ namespace AirportFlow
         private readonly bool[] reachableFromExit = new bool[Nodes], reachableToEntry = new bool[Nodes];
         private readonly Queue<int> connectivityFrontier = new Queue<int>(Nodes);
         private readonly List<int> alternateRoute = new List<int>(Nodes);
-        private int connectivityRevision = -1, runwayOwner;
+        private int connectivityRevision = -1, runwayOwner, auxiliaryRunwayOwner;
         public int RouteSearches { get; private set; }
         public int GroundLegs { get; private set; }
         public float BlockedAircraftSeconds { get; private set; }
         public float RunwayBusySeconds { get; private set; }
-        public bool RunwayOccupied => runwayOwner != 0;
+        public bool RunwayOccupied => runwayOwner != 0 || auxiliaryRunwayOwner != 0;
+        internal Flight RunwayFlight(bool auxiliary) => FindFlight(auxiliary ? auxiliaryRunwayOwner : runwayOwner);
 
         public static bool CanTransition(FlightState from, FlightState to) => from switch
         {
@@ -52,7 +53,7 @@ namespace AirportFlow
             while (connectivityFrontier.Count > 0)
             {
                 int node = connectivityFrontier.Dequeue();
-                if (adjacent[node] == null || (node != origin && (node == Entry || node == Exit || GateAt(node) != null))) continue;
+                if (adjacent[node] == null || (node != origin && (RunwayNode(node) || GateAt(node) != null))) continue;
                 foreach (var edge in adjacent[node])
                 {
                     bool forward = (edge.a == node) != reverse;
@@ -153,6 +154,13 @@ namespace AirportFlow
 
         private void ReleaseRunway(Flight flight)
         {
+            if (flight.auxiliaryDeparture)
+            {
+                if (auxiliaryRunwayOwner != flight.id) throw new InvalidOperationException("Runway 27L release without ownership.");
+                auxiliaryRunwayOwner = 0;
+                Data.auxiliaryRunwayAvailableAt = Data.time + RunwaySeparation;
+                return;
+            }
             if (runwayOwner != flight.id) throw new InvalidOperationException("Runway release without ownership.");
             runwayOwner = 0;
             if (flight.state != FlightState.RunwayExit) Data.runwayAvailableAt = Data.time + RunwaySeparation;

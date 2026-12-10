@@ -57,10 +57,14 @@ namespace AirportFlow
         public AirportStage Growth => Data.stage;
         public string SiteDescription => AirportContent.SiteHint(Data.site);
 
-        public bool BuildableTerrain(int node) => InBuildZone(node) &&
-            AirportContent.SiteAllows(Data.site, X(node), Y(node));
+        public bool BuildableTerrain(int node) => InBuildZone(node) && FacilityTerrain(Data, node);
 
-        private bool SiteConnection(int node) => BuildableTerrain(node) || node == Entry || node == Exit;
+        private static bool FacilityTerrain(AirportData data, int node) =>
+            AirportContent.SiteAllows(data.site, X(node), Y(node)) ||
+            (data.auxiliaryRunway && X(node) == X(AuxEntry) && Y(node) >= 2 && Y(node) <= 6);
+
+        private bool SiteConnection(int node) => BuildableTerrain(node) || node == Entry || node == Exit ||
+            (node == AuxEntry && Data.auxiliaryRunway);
 
         internal static int StageCount => AirportContent.Stages.Length - 1;
         internal int StageIndex
@@ -214,7 +218,7 @@ namespace AirportFlow
         private float WeatherSpacing => !EventActive ? 0f :
             Data.airportEvent == AirportEvent.Rain ? AirportContent.RainSeparation :
             Data.airportEvent == AirportEvent.Fog ? AirportContent.FogSeparation : 0f;
-        private float NewServiceDuration(Flight flight) => flight.Service * Data.serviceFactor *
+        private float NewServiceDuration(Flight flight) => flight.Service * Data.serviceFactor * GateServiceFactor(flight) *
             (EventActive && Data.airportEvent == AirportEvent.ServiceDelay ? AirportContent.ServiceDelayFactor : 1f);
 
         public float ServiceDuration(Flight flight) => flight.serviceDuration > 0 ? flight.serviceDuration : flight.Service * Data.serviceFactor;
