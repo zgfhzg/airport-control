@@ -465,6 +465,13 @@ namespace AirportFlow.Editor
             string bundleId = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.iOS);
             if (!IsValidBundleId(bundleId) || bundleId == PlaceholderBundleId)
                 throw new InvalidOperationException("Set your own iOS bundle identifier in Tools > Airport Flow > iOS Settings.");
+            string buildOverride = Environment.GetEnvironmentVariable("AIRPORT_FLOW_IOS_BUILD_NUMBER");
+            if (!string.IsNullOrEmpty(buildOverride))
+            {
+                if (!IsValidBuildNumber(buildOverride))
+                    throw new InvalidOperationException("AIRPORT_FLOW_IOS_BUILD_NUMBER must be a positive integer.");
+                PlayerSettings.iOS.buildNumber = buildOverride;
+            }
             if (!IsValidAppVersion(PlayerSettings.bundleVersion) || !IsValidBuildNumber(PlayerSettings.iOS.buildNumber))
                 throw new InvalidOperationException("Set a valid app version and build number in Tools > Airport Flow > iOS Settings.");
             var profile = EnsureIosProfile();

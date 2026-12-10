@@ -71,7 +71,7 @@ namespace AirportFlow
             }
             if (Data.time < Data.nextSpawn) return;
             bool wave = Data.waveRemaining > 0;
-            bool medium = Data.stage != AirportStage.Local && ((wave && Data.waveRemaining > 1) || Random() < AirportContent.MediumRates[(int)Data.stage]);
+            bool medium = Data.stage != AirportStage.Local && ((wave && Data.waveRemaining > 1) || Random() < LiveContent.mediumRates[(int)Data.stage]);
             bool large = false;
             if (Data.stage >= AirportStage.International && Data.rating >= 68 && !wave)
             {
@@ -87,7 +87,7 @@ namespace AirportFlow
             Spawn(medium, large: large);
             if (wave) Data.waveRemaining--;
             Data.nextSpawn = Data.time + (Data.waveRemaining > 0 ? AirportBalance.WaveSpacing :
-                AirportContent.Intervals[(int)Data.stage] + (Random() - .5f) * 5f);
+                LiveContent.flightIntervals[(int)Data.stage] + (Random() - .5f) * 5f);
         }
 
         private void AdmitApproaches()

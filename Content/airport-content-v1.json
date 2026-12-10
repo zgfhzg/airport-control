@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "flightIntervals": [30, 23, 18, 12.5],
+  "mediumRates": [0, 0.24, 0.38, 0.48],
+  "firstEventAt": 145,
+  "eventInterval": 105
+}

@@ -33,6 +33,35 @@ static void Dispatch(AirportModel model)
     if (model.Data.reward) model.ClaimReward(model.RewardChoices()[0]);
 }
 
+var contentJson = System.IO.File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "airport-content-v1.json"));
+var contentOptions = new JsonSerializerOptions { IncludeFields = true };
+var liveContent = JsonSerializer.Deserialize<AirportLiveContent>(contentJson, contentOptions);
+Check(liveContent.IsValid(), "the published content channel must meet the runtime contract");
+Check(liveContent.flightIntervals.SequenceEqual(AirportLiveContent.BuiltIn.flightIntervals) &&
+    liveContent.mediumRates.SequenceEqual(AirportLiveContent.BuiltIn.mediumRates) &&
+    liveContent.firstEventAt == AirportLiveContent.BuiltIn.firstEventAt &&
+    liveContent.eventInterval == AirportLiveContent.BuiltIn.eventInterval,
+    "initial downloaded content matches installed tuning");
+liveContent.schema++;
+Check(!liveContent.IsValid(), "a newer data schema must not activate");
+liveContent.schema--;
+liveContent.flightIntervals[0] = float.NaN;
+Check(!liveContent.IsValid(), "non-finite numbers must be rejected");
+liveContent.flightIntervals[0] = 5f;
+Check(!liveContent.IsValid(), "excessive early demand must be rejected");
+liveContent.flightIntervals[0] = 40f;
+Check(liveContent.IsValid(), "healthy interval accepted");
+var defaultTuning = new AirportModel(21);
+var patchedTuning = new AirportModel(21) { LiveContent = liveContent };
+Advance(defaultTuning, 1f);
+Advance(patchedTuning, 1f);
+defaultTuning.Data.nextSpawn = patchedTuning.Data.nextSpawn = 0;
+defaultTuning.Tick();
+patchedTuning.Tick();
+Check(Math.Abs(patchedTuning.Data.nextSpawn - defaultTuning.Data.nextSpawn - 10f) < .001f,
+    "downloaded interval must affect the next demand cycle without changing random order");
+Console.WriteLine("PASS content channel schema, safe ranges, and model integration");
+
 var model = new AirportModel(42);
 Check(model.Assign(1, 1), "first flight assignment");
 Check(!model.Assign(model.Spawn(true, true).id, 1), "reserved gate");

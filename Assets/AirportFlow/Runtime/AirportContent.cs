@@ -8,13 +8,11 @@ namespace AirportFlow
 
     internal static class AirportContent
     {
-        internal const float WarningSeconds = 28f, FirstEventAt = 145f, EventInterval = 105f;
+        internal const float WarningSeconds = 28f;
         internal const float RainSeparation = .6f, FogSeparation = 1f, ServiceDelayFactor = 1.25f, InspectionSeconds = 5f;
         internal static readonly int[] FlightTargets = { 0, 3, 13, 27 };
         internal static readonly int[] GateTargets = { 2, 2, 3, 4 };
         internal static readonly float[] RatingTargets = { 0, 72, 76, 79 };
-        internal static readonly float[] Intervals = { 30, 23, 18, 12.5f };
-        internal static readonly float[] MediumRates = { 0, .24f, .38f, .48f };
 
         internal static string SiteHint(AirportSite site) => site switch
         {
@@ -42,6 +40,8 @@ namespace AirportFlow
 
     public sealed partial class AirportModel
     {
+        internal AirportLiveContent LiveContent { get; set; } = AirportLiveContent.BuiltIn;
+
         public AirportStage Growth => Data.stage;
         public string SiteDescription => AirportContent.SiteHint(Data.site);
 
@@ -117,11 +117,11 @@ namespace AirportFlow
                 if (Data.time < Data.eventAt + EventTimeInEffect(Data.airportEvent)) return;
                 Data.airportEvent = AirportEvent.None;
                 Data.eventApplied = false;
-                Data.nextEventAt = Data.time + AirportContent.EventInterval;
+                Data.nextEventAt = Data.time + LiveContent.eventInterval;
             }
             if (Data.airportEvent == AirportEvent.None)
             {
-                if (Data.stage == AirportStage.Local || Data.time < AirportContent.FirstEventAt ||
+                if (Data.stage == AirportStage.Local || Data.time < LiveContent.firstEventAt ||
                     Data.time < Data.nextEventAt || Data.rating < 70) return;
                 Data.airportEvent = (AirportEvent)(1 + Data.eventIndex % 6);
                 Data.eventIndex++;
@@ -134,7 +134,7 @@ namespace AirportFlow
             {
                 Emit("Advisory cancelled: traffic needs the capacity.");
                 Data.airportEvent = AirportEvent.None;
-                Data.nextEventAt = Data.time + AirportContent.EventInterval;
+                Data.nextEventAt = Data.time + LiveContent.eventInterval;
                 return;
             }
             Data.eventApplied = true;

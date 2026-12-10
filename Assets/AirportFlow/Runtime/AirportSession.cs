@@ -33,6 +33,8 @@ namespace AirportFlow
         internal bool Welcome { get; private set; }
         internal bool PauseMenu { get; private set; }
         internal bool ControlMenu { get; private set; }
+        internal bool UpdatesMenu { get; private set; }
+        internal AirportContentUpdates ContentUpdates { get; private set; }
         internal bool TrafficMenu { get; private set; }
         internal bool AudioMenu { get; private set; }
         internal bool Prefer30 { get; private set; }
@@ -103,12 +105,15 @@ namespace AirportFlow
             EnsureScene();
             Haptics = PlayerPrefs.GetInt(SaveKey + ".haptics", 0) == 1;
             persistedBest = Best = PlayerPrefs.GetInt(SaveKey + ".best", 0);
-            var journal = new SessionJournal(System.IO.Path.Combine(Application.persistentDataPath, "AirportFlow"));
+            string dataDirectory = System.IO.Path.Combine(Application.persistentDataPath, "AirportFlow");
+            ContentUpdates = new AirportContentUpdates(dataDirectory);
+            var journal = new SessionJournal(dataDirectory);
             string snapshot = journal.Load(value => DecodeSave(value) != null);
             checkpoint = new CheckpointWriter(journal, snapshot);
             var previous = DecodeSave(snapshot) ?? DecodeSave(PlayerPrefs.GetString(SaveKey, "")) ??
                 DecodeSave(PlayerPrefs.GetString(SaveKey + ".backup", ""));
             Model = previous == null ? NewModel() : new AirportModel(previous);
+            Model.LiveContent = ContentUpdates.Current;
             NextSite = Model.Data.site;
             Best = Mathf.Max(Best, Model.Data.score);
             recordThreshold = Best;
@@ -146,6 +151,13 @@ namespace AirportFlow
 #endif
 
         private static AirportModel NewModel(AirportSite site = AirportSite.Flat) => new AirportModel(unchecked((int)DateTime.UtcNow.Ticks), site);
+
+        private void Start()
+        {
+#if UNITY_IOS && !UNITY_EDITOR
+            if (ContentUpdates != null) StartCoroutine(ContentUpdates.Check());
+#endif
+        }
 
         private void OnEnable()
         {
@@ -779,11 +791,25 @@ namespace AirportFlow
         {
             if (visible) CancelDraft();
             Menu = visible;
-            AudioMenu = TrafficMenu = ControlMenu = ConfirmRestart = false;
+            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = ConfirmRestart = false;
             CancelGesture();
             if (visible) Save();
             hud.Refresh();
         }
+
+        internal void ShowUpdates(bool visible)
+        {
+            UpdatesMenu = visible;
+            hud.Refresh();
+        }
+
+        internal void CheckForContentUpdate()
+        {
+            if (!ContentUpdates.Checking) StartCoroutine(ContentUpdates.Check());
+            hud.Refresh();
+        }
+
+        internal void OpenTestFlight() => Application.OpenURL("https://apps.apple.com/app/testflight/id899247664");
 
         internal void ToggleFrameRate()
         {
@@ -838,12 +864,13 @@ namespace AirportFlow
             recordThreshold = Best;
             Model.Cue -= OnCue;
             Model = NewModel(ConfirmRestart ? NextSite : Model.Data.site);
+            Model.LiveContent = ContentUpdates.Current;
             Model.Cue += OnCue;
             Sound.ResetMood();
             Selected = SelectedGate = 0;
             SelectedEdge = -1;
             CanAutoStart = Paused = true;
-            Welcome = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = ConfirmRestart = Menu = false;
+            Welcome = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = ConfirmRestart = Menu = false;
             TrafficStudy = new TrafficComparison();
             LargeGate = MediumGate = false;
             CancelGesture();

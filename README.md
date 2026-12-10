@@ -25,6 +25,30 @@ GitHub의 `main`에 올라온 변경 사항은 이 프로젝트 폴더에서 `gi
 bash Checks/install_ios_release.sh
 ```
 
+## iPhone에서 케이블 없이 업데이트 받기
+
+업데이트 지원이 들어간 빌드를 처음 한 번 설치합니다. Apple 팀이 아직 없다면 위 개발용 설치 경로를 사용하고, 팀이 준비돼 있다면 아래 TestFlight 경로로 시작할 수 있습니다.
+
+### 게임 데이터
+
+- iPhone에서 앱을 시작하면 공개 GitHub 저장소의 [콘텐츠 채널](Content/airport-content-v1.json)을 한 번 조회합니다. **Menu → Control Policies → Device & Updates → Check Content Updates**에서 다시 확인할 수 있습니다. 첫 화면과 게임 진행에 네트워크 연결은 필요 없습니다.
+- 현재 데이터 채널은 단계별 도착 간격, 중형기 비중, 돌발 상황 간격을 제공합니다. 배포할 때 `revision`을 올리고 `schema`는 기존 형식이 호환되는 동안 1로 유지합니다. JSON의 변경은 기본 개발용 빌드 감시 대상 밖이므로, 데이터만 바꾸면 기존 GitHub 릴리스 빌드는 건너뜁니다. 맵 파일·이미지 다운로드 형식은 이번 채널에 포함하지 않았습니다.
+- 앱은 형식, 파일 크기, 값 범위, 버전을 검사합니다. 확인된 JSON은 별도 로컬 저장 슬롯에 기록하고 다음 앱 실행 때 불러옵니다. 현재 비행 일정과 저장된 진행은 유지되며, 새로 예약하는 운항부터 조정한 간격이 적용됩니다. 오프라인이거나 파일이 손상되면 이전에 검증한 데이터 또는 앱에 내장된 기본값을 사용합니다. 이전 수치로 되돌리려면 그 수치를 더 높은 `revision`으로 발행하세요.
+- 실기기에서는 새 `revision`을 내려받아 앱을 완전히 닫고 다시 열고, 다음 항공편 간격과 기존 저장 복구를 확인합니다. 이어 비행기 모드에서 같은 저장을 다시 엽니다. 실제 네트워크 요청 내용을 바탕으로 배포 시 개인정보 고지를 재검토합니다.
+
+### 코드 변경과 새 기능
+
+iOS 앱 바이너리는 Apple 서명으로 배포합니다. App Store에 공개하지 않고 테스트하려면 Apple Developer Program 팀에 등록한 뒤 App Store Connect에 `com.airportflow.dev.seokhyun`의 앱 레코드를 만들고 내부 테스트 그룹에 본인을 추가합니다. 개발 설치에 무료 Personal Team을 썼다면 유료 팀에서 해당 식별자를 등록할 수 있는지 먼저 확인하고, 첫 TestFlight 빌드에서 기존 저장이 이어지는지 확인합니다.
+
+Xcode에서 유료 팀으로 로그인한 상태로 Mac의 저장소에서 아래를 실행합니다. 인수 두 번째는 App Store Connect에 이 버전으로 올린 값보다 큰 빌드 번호입니다. 필요한 Xcode와 SDK는 제출 시점의 Apple 요구사항을 확인합니다. 확인한 SDK 하한은 `AIRPORT_FLOW_IOS_MIN_SDK`에 설정할 수 있습니다.
+
+```bash
+bash Checks/archive_ios_testflight.sh YOUR_TEAM_ID 2
+```
+
+스크립트는 현재 Git 커밋에서 같은 Unity 버전으로 내보낸 다음, 지정한 팀으로 서명한 아카이브를 `Builds/TestFlight/`에 만들고 앱의 메타데이터를 검사합니다. 출력된 `.xcarchive`를 Xcode Organizer에서 열고 **Validate App → Distribute App → App Store Connect → Upload**를 진행하세요. 내부 테스트 그룹에 빌드를 지정하고 아이폰 TestFlight에서 초대를 수락하면, 이후 **Automatic Updates**를 켜고 아이폰으로 새 빌드를 받을 수 있습니다. Mac의 기존 개발용 GitHub Releases 작업은 이 TestFlight 흐름과 별개로 유지됩니다. [Apple TestFlight 개요](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview)
+
+
 ## 화면과 아트
 
 - **Enter the Airfield**로 입장합니다. 지도 위 도착·출발 머리글을 탭해 목록을 펼치거나 접을 수 있습니다. 지도에서 항공기, 게이트 또는 유도로를 탭하면 필요한 세부 조작만 나타납니다.
@@ -132,7 +156,7 @@ bash Checks/install_ios_release.sh
 
 ## 성능과 품질 확인
 
-**Menu → Control Policies → Frame Rate**에서 60FPS 목표와 30FPS 절전 옵션을 선택합니다. 성능 검증, 기기별 체크리스트, Unity Profiler 연결과 측정 절차는 [PERFORMANCE.md](PERFORMANCE.md)에 있습니다.
+**Menu → Control Policies → Device & Updates → Frame Rate**에서 60FPS 목표와 30FPS 절전 옵션을 선택합니다. 성능 검증, 기기별 체크리스트, Unity Profiler 연결과 측정 절차는 [PERFORMANCE.md](PERFORMANCE.md)에 있습니다.
 
 ## iOS 출시 준비
 
@@ -170,7 +194,7 @@ AIRPORT_FLOW_IOS_OUTPUT="$PWD/Builds/iOS-device" \
 
 | 범위 | 현재 확인한 근거 | 제출 전 확인 |
 | --- | --- | --- |
-| 게임 C# 및 iOS 플러그인 | 진행과 최고 기록은 앱 저장 영역과 PlayerPrefs에 기록합니다. 네이티브 브리지는 오디오 인터럽트, 햅틱, 기기 열 상태를 처리합니다. 프로젝트 소스에서 계정, 광고, 위치, 연락처 기능이나 게임 네트워크 요청을 찾지 못했습니다. | 새 설치 후 비행기 모드로 시작·저장·복구를 시험하고 권한 프롬프트와 실제 네트워크 동작을 확인합니다. |
+| 게임 C# 및 iOS 플러그인 | 진행과 최고 기록은 앱 저장 영역과 PlayerPrefs에 기록합니다. 네이티브 브리지는 오디오 인터럽트, 햅틱, 기기 열 상태를 처리합니다. 프로젝트 소스에서 계정, 광고, 위치, 연락처 기능을 찾지 못했습니다. 콘텐츠 확인은 공개 GitHub URL에 HTTPS GET 요청을 보냅니다. | 새 설치 후 비행기 모드로 시작·저장·복구를 시험하고 권한 프롬프트와 실제 네트워크 동작을 확인합니다. |
 | Unity 및 패키지 | 직접 의존성은 Input System 1.14.2, URP 17.3.0, uGUI 2.0.0 및 Unity 기본 Audio·ImageConversion·JSONSerialize·UI 모듈입니다. 선언에 Analytics, Ads, Authentication SDK가 없습니다. | 최초 가져오기가 끝나면 Package Manager와 생성된 `Packages/packages-lock.json`으로 전이 의존성을 기록합니다. 아카이브의 UnityFramework, 포함된 프레임워크·SDK, 매니페스트, 서명 요구와 실제 데이터 동작을 확인합니다. |
 | 앱 자체 Privacy Manifest | `Assets/AirportFlow/Editor/PrivacyInfo.xcprivacy`의 `CA92.1`은 앱의 PlayerPrefs 접근에 대한 UserDefaults 사유입니다. 내보내기에서 앱 타깃에 포함하며 기존 선언을 보존합니다. | Xcode Organizer에서 **Generate Privacy Report**를 실행해 앱 및 SDK 선언을 종합합니다. Unity 런타임이 호출하는 Required Reason API와 SDK의 실제 처리를 검토합니다. 빈 앱 매니페스트 배열만으로 App Store 개인정보 응답을 확정할 수 없습니다. |
 

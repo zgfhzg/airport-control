@@ -758,6 +758,18 @@ namespace AirportFlow
                 PaintTraffic(model);
                 return;
             }
+            if (session.UpdatesMenu)
+            {
+                Set(modalHeading, "Device & updates");
+                Set(modalBody, session.ContentUpdates.Status + "\nApp builds are delivered through TestFlight once enrolled.");
+                ModalAction(0, session.ContentUpdates.Checking ? "CHECKING…" : "CHECK CONTENT UPDATES",
+                    session.ContentUpdates.Checking ? null : (Action)session.CheckForContentUpdate);
+                ModalAction(1, "GET TESTFLIGHT", session.OpenTestFlight);
+                ModalAction(2, "FRAME RATE   /   " + (session.Prefer30 ? "30 FPS" :
+                    session.FrameTarget == 30 ? "60 FPS · COOLING AT 30" : "60 FPS"), session.ToggleFrameRate);
+                ModalAction(3, "BACK", () => session.ShowUpdates(false));
+                return;
+            }
             if (session.ControlMenu)
             {
                 Set(modalHeading, "Control policies");
@@ -769,8 +781,7 @@ namespace AirportFlow
                     "AUTO DISPATCH   /   HANDLE ONE FLIGHT TO UNLOCK", model.AutomationUnlocked ? (Action)session.ToggleAutomation : null);
                 ModalAction(1, "RUNWAY PRIORITY   /   " + model.Data.policy.ToString().ToUpperInvariant(), session.CyclePolicy);
                 ModalAction(2, "GATE POLICY   /   " + (model.Data.gatePolicy == GatePolicy.ProtectMedium ? "PROTECT MEDIUM" : "QUICK TURNAROUND"), session.CycleGatePolicy);
-                ModalAction(3, "FRAME RATE   /   " + (session.Prefer30 ? "30 FPS" :
-                    session.FrameTarget == 30 ? "60 FPS · COOLING AT 30" : "60 FPS"), session.ToggleFrameRate);
+                ModalAction(3, "DEVICE & UPDATES", () => session.ShowUpdates(true));
                 ModalAction(4, "BACK", () => session.ShowControls(false));
                 return;
             }
