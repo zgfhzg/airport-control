@@ -19,7 +19,9 @@ namespace AirportFlow
         private readonly AirportSession session;
         public RectTransform Safe { get; }
         public RectTransform Markers { get; }
-        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices;
+        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot;
+        private readonly Button continueGame;
+        private readonly Text savedGame, difficultyButton;
         private readonly Image[] airportCards = new Image[WorldAirports.Selectable.Length];
         private readonly Text rating, time, score, budget, pauseLabel, speedLabel, runway, selection, hint, status, best, trafficLoad, points;
         private readonly Image timeIcon;
@@ -79,7 +81,8 @@ namespace AirportFlow
             Markers.gameObject.AddComponent<Canvas>();
             Safe = Rect(canvas.transform, "Safe area");
 
-            top = Rect(Safe, "Flight instruments", new Vector2(0, 1), new Vector2(1, 1),
+            operationHud = Rect(Safe, "Operations HUD");
+            top = Rect(operationHud, "Flight instruments", new Vector2(0, 1), new Vector2(1, 1),
                 new Vector2(18, -122), new Vector2(-18, -10));
             var instruments = Box(top,"Instruments",0,0,435,106,0,.5f);
             Panel(instruments, Chrome, true, 22);
@@ -108,9 +111,9 @@ namespace AirportFlow
             timeIcon = Icon(Right(clockPod,272,0,40,40), "Play", Ink);
             pauseLabel.text = "";
 
-            var left = Box(Safe, "Approaches", 18, -134, 250, 112, 0, 1);
+            var left = Box(operationHud, "Approaches", 18, -134, 250, 112, 0, 1);
             left.pivot = new Vector2(0, 1);
-            var right = Right(Safe, 18, -134, 250, 112, 1);
+            var right = Right(operationHud, 18, -134, 250, 112, 1);
             right.pivot = new Vector2(1, 1);
             arrivalList = FlightPanel(left, "ARRIVALS", "No arrivals", true);
             departureList = FlightPanel(right, "DEPARTURES", "No departures", false);
@@ -121,7 +124,7 @@ namespace AirportFlow
             departuresCount = departureList.count;
             departuresEmpty = departureList.empty;
 
-            infoPanel = Right(Safe, 18, -429, 250, 290, 1);
+            infoPanel = Right(operationHud, 18, -429, 250, 290, 1);
             infoPanel.pivot = new Vector2(1, 1);
             Panel(infoPanel, Glass, true, 12);
             var strip = Rect(infoPanel, "Detail header", new Vector2(0, 1), new Vector2(1, 1), new Vector2(10, -66), new Vector2(-10, -10));
@@ -134,28 +137,28 @@ namespace AirportFlow
                 detail[i] = MakeButton(box, "", () => detailActions[index]?.Invoke(), i == 0, out detailLabels[i]);
             }
 
-            runway = Label(Box(Safe, "Runway status", 283, -138, 246, 36, 0, 1), "", 16, TextAnchor.MiddleCenter, White, true);
+            runway = Label(Box(operationHud, "Runway status", 283, -138, 246, 36, 0, 1), "", 16, TextAnchor.MiddleCenter, White, true);
             var runwayBack = runway.transform.parent as RectTransform;
             runwayBack.pivot = new Vector2(0, 1);
             Panel(runwayBack, new Color32(50, 69, 88, 235), false, 8);
             runway.transform.SetAsLastSibling();
-            var trafficBox = Box(Safe, "Airfield queues", 283, -182, 398, 36, 0, 1);
+            var trafficBox = Box(operationHud, "Airfield queues", 283, -182, 398, 36, 0, 1);
             trafficBox.pivot = new Vector2(0, 1);
             Panel(trafficBox, new Color32(241, 246, 249, 230), false, 8);
             trafficLoad = Label(trafficBox, "", 15, TextAnchor.MiddleCenter, Ink, true);
-            var auxiliaryBox = Box(Safe, "Departure runway status", 539, -138, 280, 36, 0, 1);
+            var auxiliaryBox = Box(operationHud, "Departure runway status", 539, -138, 280, 36, 0, 1);
             auxiliaryBox.pivot = new Vector2(0, 1);
             Panel(auxiliaryBox, new Color32(50, 69, 88, 235), false, 8);
             auxiliaryStatus = Label(auxiliaryBox, "", 16, TextAnchor.MiddleCenter, White, true);
-            var messagePod = Box(Safe, "Airfield message", 0, 156, 640, 44, .5f, 0);
+            var messagePod = Box(operationHud, "Airfield message", 0, 156, 640, 44, .5f, 0);
             Panel(messagePod, new Color32(241, 238, 231, 238), false, 18);
             status = Label(messagePod, "", 16, TextAnchor.MiddleCenter, Ink, true);
-            var hintPod = Box(Safe, "Action feedback", 0, 205, 650, 48, .5f, 0);
+            var hintPod = Box(operationHud, "Action feedback", 0, 205, 650, 48, .5f, 0);
             Panel(hintPod, Chrome, false, 18);
             hint = Label(hintPod, "", 17, TextAnchor.MiddleCenter, White, true);
             hintPod.gameObject.SetActive(false);
 
-            footer = Rect(Safe, "Map toolbar", new Vector2(0, 0), new Vector2(1, 0), new Vector2(18, 12), new Vector2(-18, 130));
+            footer = Rect(operationHud, "Map toolbar", new Vector2(0, 0), new Vector2(1, 0), new Vector2(18, 12), new Vector2(-18, 130));
             Panel(Box(footer, "Tool capsule",0,0,473,112,0,.5f),Chrome,true,21);
             Panel(Right(footer,0,0,120,112),Chrome,true,21);
             string[] names = { "INSPECT", "TAXIWAY", "ADD GATE", "REMOVE" };
@@ -178,7 +181,7 @@ namespace AirportFlow
             focusButton = MakeButton(Box(footer, "Focus aircraft", 482, 0, 142, 106, 0, .5f),
                 "LOCATE", session.FocusSelected, true, out _);
             best = Label(Right(footer, 133, -4, 192, 38), "", 16, TextAnchor.MiddleRight, InkSoft, true);
-            draftPanel = Box(Safe, "Construction confirmation", 0, 219, 512, 164, .5f, 0);
+            draftPanel = Box(operationHud, "Construction confirmation", 0, 219, 512, 164, .5f, 0);
             Panel(draftPanel, Paper, true, 19);
             draftText = Label(Box(draftPanel, "Current estimate", 0, 53, 450, 34, .5f, .5f),
                 "", 21, TextAnchor.MiddleCenter, Ink, true);
@@ -187,22 +190,37 @@ namespace AirportFlow
             MakeButton(Box(draftPanel, "Confirm construction", 124, -19, 234, 106, .5f, .5f),
                 "CONFIRM", session.ConfirmDraft, true, out _);
             draftPanel.gameObject.SetActive(false);
-            buildBubble = Box(Safe, "Finger-clear construction cost", 0, 0, 286, 51, .5f, .5f);
+            buildBubble = Box(operationHud, "Finger-clear construction cost", 0, 0, 286, 51, .5f, .5f);
             Panel(buildBubble, Slate, false, 17);
             bubbleText = Label(buildBubble, "", 19, TextAnchor.MiddleCenter, White, true);
             buildBubble.gameObject.SetActive(false);
 
-            points = Label(Box(Safe, "Completion", 0, -116, 235, 58, .5f, 1), "", 24, TextAnchor.MiddleCenter, White, true);
+            points = Label(Box(operationHud, "Completion", 0, -116, 235, 58, .5f, 1), "", 24, TextAnchor.MiddleCenter, White, true);
             Panel((RectTransform)points.transform.parent, Slate, false, 22);
             points.transform.SetAsLastSibling();
             pointsFade = points.transform.parent.gameObject.AddComponent<CanvasGroup>();
             pointsFade.alpha = 0;
-            var highlightPod = Box(Safe, "Operational milestone", 0, -178, 342, 46, .5f, 1);
+            var highlightPod = Box(operationHud, "Operational milestone", 0, -178, 342, 46, .5f, 1);
             Panel(highlightPod, ColorOf("#3c566e"), false, 20);
             highlight = Label(highlightPod, "", 17, TextAnchor.MiddleCenter, White, true);
             highlightFade = highlightPod.gameObject.AddComponent<CanvasGroup>();
             highlightFade.alpha = 0;
             highlightFade.blocksRaycasts = false;
+            homeRoot = Rect(Safe, "Main menu");
+            Panel(homeRoot, new Color32(22, 34, 49, 92), true, 0);
+            var homeCard = Box(homeRoot, "Main menu panel", 42, 0, 600, 690, 0, .5f);
+            Panel(homeCard, new Color32(25, 38, 54, 245), true, 24);
+            Label(HomeRow(homeCard, "Game title", 40, 74), "AIRPORT FLOW", 53, TextAnchor.MiddleLeft, White, true);
+            Label(HomeRow(homeCard, "Subtitle", 124, 30), "Keep the airport moving.",
+                21, TextAnchor.MiddleLeft, ColorOf("#bdcfde"));
+            continueGame = MakeButton(HomeRow(homeCard, "Continue", 198, 86), "CONTINUE",
+                session.ResumeFromHome, false, out _);
+            savedGame = Label(HomeRow(homeCard, "Saved game", 291, 34), "",
+                17, TextAnchor.MiddleLeft, ColorOf("#bdcfde"), true);
+            MakeButton(HomeRow(homeCard, "New game", 340, 86), "NEW GAME", session.AskRestart, false, out _);
+            MakeButton(HomeRow(homeCard, "Settings", 440, 86), "SETTINGS", () => session.ShowMenu(true), true, out _);
+            MakeButton(HomeRow(homeCard, "Difficulty", 540, 86), "", session.OpenHomeDifficulty, true, out difficultyButton);
+
             modalRoot = Rect(Safe, "Session overlay");
             modalFade = modalRoot.gameObject.AddComponent<CanvasGroup>();
             Panel(modalRoot, new Color32(27, 39, 57, 164), true, 0);
@@ -234,7 +252,7 @@ namespace AirportFlow
             }
             var cancelMap = Box(mapChoices, "Cancel airport selection", 24, -474, 572, 91, 0, 1);
             cancelMap.pivot = new Vector2(0, 1);
-            MakeButton(cancelMap, "BACK", () => session.ShowMenu(true), false, out _);
+            MakeButton(cancelMap, "BACK", session.ExitAirportSelection, false, out _);
             mapChoices.gameObject.SetActive(false);
             modalRoot.gameObject.SetActive(false);
         }
@@ -274,6 +292,13 @@ namespace AirportFlow
 
         private static RectTransform Right(Transform parent, float x, float y, float width, float height, float ay = .5f) =>
             Box(parent, "Right aligned", -x, y, width, height, 1, ay);
+
+        private static RectTransform HomeRow(RectTransform card, string name, float top, float height)
+        {
+            var row = Box(card, name, 39, -top, 522, height, 0, 1);
+            row.pivot = new Vector2(0, 1);
+            return row;
+        }
 
         private static Sprite rounded;
         private static Sprite Rounded()
@@ -512,6 +537,15 @@ namespace AirportFlow
         public void Refresh()
         {
             var model = session.Model;
+            operationHud.gameObject.SetActive(!session.Home);
+            Markers.gameObject.SetActive(!session.Home);
+            homeRoot.gameObject.SetActive(session.Home);
+            if (session.Home)
+            {
+                PaintHome(model);
+                RefreshOverlay(model);
+                return;
+            }
             var data = model.Data;
             Set(score, data.flightsHandled.ToString());
             Set(rating, Mathf.CeilToInt(data.rating) + "%");
@@ -594,9 +628,24 @@ namespace AirportFlow
             Array.Clear(detailVisible, 0, detailVisible.Length);
             PaintDetail(model);
             CommitVisibility(detail, detailVisible);
+            RefreshOverlay(model);
+        }
+
+        private void RefreshOverlay(AirportModel model)
+        {
             Array.Clear(modalVisible, 0, modalVisible.Length);
             PaintModal(model);
             CommitVisibility(modalButtons, modalVisible);
+        }
+
+        private void PaintHome(AirportModel model)
+        {
+            continueGame.interactable = session.CanContinue;
+            ((Image)continueGame.targetGraphic).color = session.CanContinue ? ColorOf("#efd498") : ColorOf("#889caf");
+            string progress = model.NextStageGoal.HasValue ? "STAGE " + (model.StageIndex + 1) + "/" + AirportModel.StageCount : "ENDLESS";
+            Set(savedGame, session.CanContinue ? WorldAirports.Name(model.Data.site) + "  ·  " + progress + "  ·  " +
+                model.Data.difficulty.ToString().ToUpperInvariant() : "No game in progress");
+            Set(difficultyButton, "DIFFICULTY   /   " + session.PreferredDifficulty.ToString().ToUpperInvariant());
         }
 
         private static void LayoutList(FlightList list, int flights)
@@ -818,23 +867,31 @@ namespace AirportFlow
             ModalAction(3, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
         }
 
+        private void PaintDifficultyOption(int index, AirportDifficulty difficulty, string description)
+        {
+            string name = difficulty.ToString().ToUpperInvariant();
+            bool selected = session.PreferredDifficulty == difficulty;
+            ModalAction(index, name + (selected ? "  (SELECTED)" : "") + "\n" + description,
+                () => session.SetDifficulty(difficulty));
+        }
+
         private void PaintModal(AirportModel model)
         {
-            modalRoot.gameObject.SetActive(session.Modal);
-            mapChoices.gameObject.SetActive(session.Modal && session.SitePicker);
-            if (session.Modal && !modalWasOpen && Application.isPlaying) modalFade.alpha = 0;
-            modalWasOpen = session.Modal;
-            if (!session.Modal) return;
-            if (session.Welcome || session.PauseMenu)
+            bool overlayOpen = session.Home ? session.Menu : session.Modal;
+            modalRoot.gameObject.SetActive(overlayOpen);
+            mapChoices.gameObject.SetActive(overlayOpen && session.SitePicker);
+            if (overlayOpen && !modalWasOpen && Application.isPlaying) modalFade.alpha = 0;
+            modalWasOpen = overlayOpen;
+            if (!overlayOpen) return;
+            if (session.PauseMenu)
             {
-                modalCard.sizeDelta = new Vector2(620, 415);
-                modalHeading.fontSize = session.Welcome ? 45 : 35;
-                Set(modalHeading, session.Welcome ? "AIRPORT FLOW" : "Operations paused");
-                Set(modalBody, session.Welcome ? "Keep the airport moving." :
-                    "Review the airfield or resume when you’re ready.");
-                ModalAction(0, session.Welcome ? "ENTER THE AIRFIELD" : "RESUME", session.LeaveIntro);
-                ModalAction(1, session.Welcome ? session.CanAutoStart ? "CHOOSE AIRPORT" : "CONTROL ROOM" :
-                    "PLAN WHILE PAUSED", session.SecondaryIntro);
+                modalCard.sizeDelta = new Vector2(620, 526);
+                modalHeading.fontSize = 35;
+                Set(modalHeading, "Operations paused");
+                Set(modalBody, "Review the airfield or resume when you’re ready.");
+                ModalAction(0, "RESUME", session.ResumeFromPause);
+                ModalAction(1, "PLAN WHILE PAUSED", session.PlanWhilePaused);
+                ModalAction(2, "MAIN MENU", session.ReturnHome);
                 return;
             }
             modalHeading.fontSize = 35;
@@ -852,21 +909,23 @@ namespace AirportFlow
             {
                 var airport = WorldAirports.Profile(session.NextSite);
                 Set(modalHeading, airport.Name);
-                Set(modalBody, session.SiteHint + "\nStarting replaces the saved airport.");
+                Set(modalBody, session.SiteHint + "\nDifficulty: " + session.PreferredDifficulty +
+                    (session.CanContinue ? ". Starting replaces the current game." : "."));
                 ModalAction(0, "START   " + airport.Code, session.Restart);
                 ModalAction(1, "CHANGE AIRPORT", session.ReopenAirportPicker);
-                ModalAction(2, "CANCEL", () => session.ShowMenu(true));
+                ModalAction(2, "CANCEL", session.ExitAirportSelection);
                 return;
             }
-            if (model.Ended)
+            if (!session.Home && model.Ended)
             {
                 Set(modalHeading, "Operations closed");
                 Set(modalBody, model.EndReason + "\n" + model.Data.flightsHandled + " handled  /  " + model.Data.passengers + " passengers  /  " + model.Data.score + " points");
                 ModalAction(0, "PLAY AGAIN", session.Restart);
                 ModalAction(1, "CHOOSE AIRPORT", session.AskRestart);
+                ModalAction(2, "MAIN MENU", session.ReturnHome);
                 return;
             }
-            if (model.Data.reward)
+            if (!session.Home && model.Data.reward)
             {
                 Set(modalHeading, "Expand the airfield");
                 Set(modalBody, model.Data.flightsHandled + " flights handled. Choose an operating reward.");
@@ -914,6 +973,29 @@ namespace AirportFlow
                 ModalAction(3, "BACK", () => session.ShowUpdates(false));
                 return;
             }
+            if (session.Home)
+            {
+                if (session.HomeDifficulty)
+                {
+                    Set(modalHeading, "Difficulty");
+                    Set(modalBody, "Choose a difficulty for new games. Saved games keep their original setting.");
+                    PaintDifficultyOption(0, AirportDifficulty.Relaxed, "More time between arrivals");
+                    PaintDifficultyOption(1, AirportDifficulty.Standard, "Regular traffic");
+                    PaintDifficultyOption(2, AirportDifficulty.Expert, "Closer arrivals, less holding time");
+                    ModalAction(3, "BACK", () => session.ShowMenu(false));
+                }
+                else
+                {
+                    Set(modalHeading, "Settings");
+                    Set(modalBody, "Adjust audio, haptics and frame rate.");
+                    ModalAction(0, "SOUND & HAPTICS", () => session.ShowAudio(true));
+                    ModalAction(1, "FRAME RATE   /   " + (session.Prefer30 ? "30 FPS" :
+                        session.FrameTarget == 30 ? "60 FPS · COOLING AT 30" : "60 FPS"), session.ToggleFrameRate);
+                    ModalAction(2, "DEVICE & UPDATES", () => session.ShowUpdates(true));
+                    ModalAction(3, "BACK", () => session.ShowMenu(false));
+                }
+                return;
+            }
             if (session.ControlMenu)
             {
                 Set(modalHeading, "Control policies");
@@ -945,7 +1027,7 @@ namespace AirportFlow
             ModalAction(1, "CONTROL POLICIES", () => session.ShowControls(true));
             ModalAction(2, "SOUND & HAPTICS", () => session.ShowAudio(true));
             ModalAction(3, "TRAFFIC MEASUREMENTS", () => session.ShowTraffic(true));
-            ModalAction(4, "NEW GAME", session.AskRestart);
+            ModalAction(4, "MAIN MENU", session.ReturnHome);
         }
     }
 }

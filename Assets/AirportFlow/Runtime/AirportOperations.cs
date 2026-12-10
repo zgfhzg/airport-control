@@ -87,7 +87,7 @@ namespace AirportFlow
             Spawn(medium, large: large);
             if (wave) Data.waveRemaining--;
             Data.nextSpawn = Data.time + (Data.waveRemaining > 0 ? AirportBalance.WaveSpacing :
-                StageFlightInterval + (Random() - .5f) * 5f);
+                (StageFlightInterval + (Random() - .5f) * 5f) * AirportBalance.Difficulty(Data.difficulty).ArrivalSpacing);
         }
 
         private void AdmitApproaches()

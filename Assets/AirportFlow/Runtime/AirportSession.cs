@@ -30,7 +30,10 @@ namespace AirportFlow
         internal int Speed { get; private set; } = 1;
         internal int Best { get; private set; }
         internal bool Menu { get; private set; }
-        internal bool Welcome { get; private set; }
+        internal bool Home { get; private set; } = true;
+        internal bool HomeDifficulty { get; private set; }
+        internal AirportDifficulty PreferredDifficulty { get; private set; }
+        internal bool CanContinue => sessionStarted && !Model.Ended;
         internal bool PauseMenu { get; private set; }
         internal bool ControlMenu { get; private set; }
         internal bool FacilityMenu { get; private set; }
@@ -50,7 +53,7 @@ namespace AirportFlow
         internal AirportSite NextSite { get; private set; }
         internal string SiteHint => AirportContent.SiteHint(NextSite);
         internal bool CanAutoStart { get; private set; }
-        internal bool Modal => Welcome || PauseMenu || Menu || Model.Ended || Model.Data.reward;
+        internal bool Modal => Home || PauseMenu || Menu || Model.Ended || Model.Data.reward;
         internal float Zoom => fittedSize / airportCamera.orthographicSize;
         internal bool HasDraft => draftTool.HasValue;
         internal string DraftLabel => draftTool == Tool.Remove ? "Remove selected taxiway?" :
@@ -72,7 +75,7 @@ namespace AirportFlow
         private CheckpointWriter checkpoint;
         private float checkpointTime = -1, nextThermal;
         private int persistedBest;
-        private bool bestPrefsDirty;
+        private bool bestPrefsDirty, sessionStarted;
         private Tool? draftTool;
         private int draftStart, draftEnd, draftCost, recordThreshold;
         private bool draftMedium, draftLarge, recordAlerted;
@@ -115,13 +118,15 @@ namespace AirportFlow
             checkpoint = new CheckpointWriter(journal, snapshot);
             var previous = DecodeSave(snapshot) ?? DecodeSave(PlayerPrefs.GetString(SaveKey, "")) ??
                 DecodeSave(PlayerPrefs.GetString(SaveKey + ".backup", ""));
-            Model = previous == null ? NewModel() : new AirportModel(previous);
+            int preferred = PlayerPrefs.GetInt(SaveKey + ".difficulty", (int)(previous?.difficulty ?? AirportDifficulty.Standard));
+            PreferredDifficulty = Enum.IsDefined(typeof(AirportDifficulty), preferred) ? (AirportDifficulty)preferred : AirportDifficulty.Standard;
+            sessionStarted = previous != null;
+            Model = previous == null ? NewModel(difficulty: PreferredDifficulty) : new AirportModel(previous);
             Model.LiveContent = ContentUpdates.Current;
             NextSite = Model.Data.site;
             Best = Mathf.Max(Best, Model.Data.score);
             recordThreshold = Best;
             CanAutoStart = previous == null;
-            Welcome = !Model.Ended && !Model.Data.reward;
             hud = new AirportHud(canvas, this);
             map = new AirportMap(this, fieldRoot, hud.Markers);
             map.WarmAircraftPool(4);
@@ -153,7 +158,8 @@ namespace AirportFlow
         }
 #endif
 
-        private static AirportModel NewModel(AirportSite site = AirportSite.Incheon) => new AirportModel(unchecked((int)DateTime.UtcNow.Ticks), site);
+        private static AirportModel NewModel(AirportSite site = AirportSite.Incheon, AirportDifficulty difficulty = AirportDifficulty.Standard) =>
+            new AirportModel(unchecked((int)DateTime.UtcNow.Ticks), site, difficulty);
 
         private void Start()
         {
@@ -283,7 +289,7 @@ namespace AirportFlow
             }
             if (Time.unscaledTime >= nextSave)
             {
-                if (Model.Data.time != checkpointTime || checkpoint.Failed) Save();
+                if (!Home && (Model.Data.time != checkpointTime || checkpoint.Failed)) Save();
                 FlushBestPreferences();
                 nextSave = Time.unscaledTime + 5f;
             }
@@ -712,22 +718,54 @@ namespace AirportFlow
             hud.Refresh();
         }
 
-        internal void LeaveIntro()
+        internal void ResumeFromPause()
         {
             Sound?.RequestAudio();
-            if (PauseMenu) Paused = false;
-            Welcome = PauseMenu = false;
+            Paused = PauseMenu = false;
             hud.Refresh();
         }
 
-        internal void SecondaryIntro()
+        internal void PlanWhilePaused()
         {
-            bool showControls = Welcome;
-            bool chooseAirport = Welcome && CanAutoStart;
-            Welcome = PauseMenu = false;
-            if (chooseAirport) AskRestart();
-            else if (showControls) ShowMenu(true);
-            else hud.Refresh();
+            PauseMenu = false;
+            hud.Refresh();
+        }
+
+        internal void ResumeFromHome()
+        {
+            if (!CanContinue) return;
+            Home = false;
+            CanAutoStart = Model.Data.time == 0 && !Model.Data.reward;
+            Paused = CanAutoStart;
+            Sound?.RequestAudio();
+            clock.Reset();
+            ShowMenu(false);
+        }
+
+        internal void ReturnHome()
+        {
+            Save(flush: true);
+            Paused = Home = true;
+            PauseMenu = false;
+            clock.Reset();
+            CancelDraft();
+            ShowMenu(false);
+        }
+
+        internal void OpenHomeDifficulty()
+        {
+            ShowMenu(true);
+            HomeDifficulty = true;
+            hud.Refresh();
+        }
+
+        internal void SetDifficulty(AirportDifficulty difficulty)
+        {
+            if (!Home || !HomeDifficulty) return;
+            PreferredDifficulty = difficulty;
+            PlayerPrefs.SetInt(SaveKey + ".difficulty", (int)difficulty);
+            PlayerPrefs.Save();
+            ShowMenu(false);
         }
 
         internal void CycleSpeed()
@@ -790,10 +828,10 @@ namespace AirportFlow
         {
             if (visible) CancelDraft();
             Menu = visible;
-            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = false;
+            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = HomeDifficulty = false;
             PendingFacility = null;
             CancelGesture();
-            if (visible) Save();
+            if (visible && !Home) Save();
             hud.Refresh();
         }
 
@@ -894,6 +932,8 @@ namespace AirportFlow
             hud.Refresh();
         }
 
+        internal void ExitAirportSelection() => ShowMenu(!Home);
+
         internal void ReopenAirportPicker()
         {
             ConfirmRestart = false;
@@ -908,14 +948,15 @@ namespace AirportFlow
             recordAlerted = false;
             recordThreshold = Best;
             Model.Cue -= OnCue;
-            Model = NewModel(ConfirmRestart ? NextSite : Model.Data.site);
+            Model = ConfirmRestart ? NewModel(NextSite, PreferredDifficulty) : NewModel(Model.Data.site, Model.Data.difficulty);
+            sessionStarted = true;
             Model.LiveContent = ContentUpdates.Current;
             Model.Cue += OnCue;
             Sound.ResetMood();
             Selected = SelectedGate = 0;
             SelectedEdge = -1;
             CanAutoStart = Paused = true;
-            Welcome = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = Menu = false;
+            Home = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = HomeDifficulty = Menu = false;
             PendingFacility = null;
             TrafficStudy = new TrafficComparison();
             LargeGate = MediumGate = false;
@@ -974,7 +1015,7 @@ namespace AirportFlow
 
         private void Save(bool flush = false)
         {
-            if (Model == null) return;
+            if (Model == null || !sessionStarted || Home) return;
             using (saveMarker.Auto())
             {
                 Best = Mathf.Max(Best, Model.Data.score);

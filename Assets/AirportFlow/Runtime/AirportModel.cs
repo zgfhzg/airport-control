@@ -63,6 +63,7 @@ namespace AirportFlow
         public RunwayPolicy policy;
         public GatePolicy gatePolicy;
         public AirportSite site;
+        public AirportDifficulty difficulty;
         public AirportStage stage;
         public AirportEvent airportEvent;
         public bool eventApplied;
@@ -100,7 +101,8 @@ namespace AirportFlow
         private readonly Dictionary<int, Flight> chain = new Dictionary<int, Flight>();
         private float nextInspection;
 
-        public AirportModel(int seed, AirportSite site = AirportSite.Flat) : this(NewAirport(seed, site))
+        public AirportModel(int seed, AirportSite site = AirportSite.Flat, AirportDifficulty difficulty = AirportDifficulty.Standard)
+            : this(NewAirport(seed, site, difficulty))
         {
             Spawn(false, true);
         }
@@ -123,9 +125,10 @@ namespace AirportFlow
         internal static bool RunwayNode(int node) => node == Entry || node == Exit || node == AuxEntry;
         private static bool CanConnect(int node) => InBuildZone(node) || RunwayNode(node);
 
-        private static AirportData NewAirport(int seed, AirportSite site)
+        private static AirportData NewAirport(int seed, AirportSite site, AirportDifficulty difficulty)
         {
-            var data = new AirportData { random = seed, site = site };
+            var data = new AirportData { random = seed, site = site, difficulty = difficulty };
+            data.nextSpawn *= AirportBalance.Difficulty(difficulty).ArrivalSpacing;
             var profile = WorldAirports.Profile(site);
             bool namedAirport = profile.Code != null;
             int spine = namedAirport ? profile.Spine : 7;
@@ -227,7 +230,8 @@ namespace AirportFlow
 
         public Flight Spawn(bool medium, bool holding = false, bool large = false)
         {
-            float fuel = Data.time < AirportBalance.OpeningEnds ? AirportBalance.OpeningFuel : HoldingSeconds;
+            float fuel = (Data.time < AirportBalance.OpeningEnds ? AirportBalance.OpeningFuel : HoldingSeconds) *
+                AirportBalance.Difficulty(Data.difficulty).HoldingTime;
             var flight = new Flight
             {
                 id = Data.nextId++, medium = medium || large, large = large,
@@ -681,7 +685,7 @@ namespace AirportFlow
                         Transition(flight, FlightState.Diverted);
                         RemoveFlight(i, flight);
                         Data.diversions++;
-                        Penalize(cause, AirportBalance.DiversionPenalty);
+                        Penalize(cause, AirportBalance.Difficulty(Data.difficulty).DiversionLoss);
                         Data.score = Math.Max(0, Data.score - 30);
                         Emit(flight.Code + " diverted.");
                         continue;
@@ -766,6 +770,7 @@ namespace AirportFlow
                 data.serviceUpgrades < 0 || data.serviceUpgrades > AirportBalance.MaxServiceUpgrades ||
                 !Enum.IsDefined(typeof(GatePolicy), data.gatePolicy) ||
                 !Enum.IsDefined(typeof(AirportSite), data.site) || !Enum.IsDefined(typeof(AirportStage), data.stage) ||
+                !Enum.IsDefined(typeof(AirportDifficulty), data.difficulty) ||
                 !Enum.IsDefined(typeof(AirportEvent), data.airportEvent) || data.eventIndex < 0 ||
                 !Finite(data.eventAt) || !Finite(data.nextEventAt) ||
                 (data.eventApplied && data.airportEvent == AirportEvent.None) ||

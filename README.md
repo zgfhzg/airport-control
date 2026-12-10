@@ -7,7 +7,7 @@
 1. Unity Hub에서 **6000.3.30f1 (Unity 6.3 LTS)**과 같은 버전의 **iOS Build Support**를 설치합니다. 이 조합으로 Xcode 27.2에서 빌드하고 iOS 27.2.1 실기기에서 게임 시작 화면을 확인했습니다.
 2. Unity Hub에서 **Add project from disk**로 AirportFlowUnity를 엽니다. 최초 패키지 가져오기에는 인터넷 연결이 필요합니다. 설치된 앱의 플레이는 오프라인입니다.
 3. 가져오기 후 자동으로 설정된 **Operations** 씬을 엽니다. 씬이 열리지 않았으면 **Tools → Airport Flow → Setup Game**을 실행합니다. Unity가 Input System 적용을 위해 재시작을 요청하면 재시작합니다.
-4. Game View를 가로 비율로 선택하고 **Play**를 누릅니다. 도착 항공편을 선택한 뒤 빈 게이트를 탭하면 첫 세션의 시계가 시작됩니다.
+4. Game View를 가로 비율로 선택하고 **Play**를 누릅니다. 메인 메뉴에서 **Continue** 또는 **New Game**을 선택합니다. 새 게임은 공항을 고른 뒤 첫 항공편을 게이트에 배정하면 시계가 시작됩니다.
 
 Setup Game은 Universal 2D Renderer와 URP Asset, 직교 카메라, uGUI Canvas, Input System EventSystem, 공항 미리보기, 소형기·중형기·활주로·게이트·유도로 Prefab을 구성합니다. 생성된 씬을 빌드 목록 첫 순서에 등록합니다. 다시 실행하면 구성된 씬과 Prefab을 사용합니다.
 
@@ -49,11 +49,23 @@ bash Checks/archive_ios_testflight.sh YOUR_TEAM_ID 2
 스크립트는 현재 Git 커밋에서 같은 Unity 버전으로 내보낸 다음, 지정한 팀으로 서명한 아카이브를 `Builds/TestFlight/`에 만들고 앱의 메타데이터를 검사합니다. 출력된 `.xcarchive`를 Xcode Organizer에서 열고 **Validate App → Distribute App → App Store Connect → Upload**를 진행하세요. 내부 테스트 그룹에 빌드를 지정하고 아이폰 TestFlight에서 초대를 수락하면, 이후 **Automatic Updates**를 켜고 아이폰으로 새 빌드를 받을 수 있습니다. Mac의 기존 개발용 GitHub Releases 작업은 이 TestFlight 흐름과 별개로 유지됩니다. [Apple TestFlight 개요](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview)
 
 
+## 메인 메뉴와 난이도
+
+앱을 열면 메인 메뉴가 먼저 표시됩니다. **Continue**에는 저장된 공항, 스테이지, 난이도가 표시됩니다. **New Game**으로 공항을 선택하고 확인할 때만 기존 저장이 교체됩니다. 게임 중에는 일시정지 화면이나 관제 메뉴의 **Main Menu**를 눌러 진행을 저장하고 돌아올 수 있습니다.
+
+**Settings**에서 음악, 환경음, 효과음, 햅틱, 30·60 FPS, 콘텐츠 업데이트를 조정합니다. **Difficulty**는 이후에 **New Game**으로 시작할 판의 설정입니다. 기존 저장의 난이도와 운항 일정은 그대로 이어집니다.
+
+| 난이도 | 효과 |
+| --- | --- |
+| Relaxed | 일반 도착 간격 22% 증가, 체공 시간 20% 증가, 회항 시 평가 8점 감소 |
+| Standard | 기존 도착 간격과 체공 시간, 회항 시 평가 11점 감소 |
+| Expert | 일반 도착 간격 12% 감소, 체공 시간 14% 감소, 회항 시 평가 14점 감소 |
+
 ## 화면과 아트
 
 공항 지도는 어두운 아스팔트 활주로, 밝은 콘크리트 계류장, 청회색 유리 터미널로 구성합니다. 흰색 활주로 표식과 황색 유도로 선은 서로 다른 시설을 알려줍니다. 항공기마다 날개 폭, 엔진 배치와 꼬리 색을 달리했고, 시설 운영 상태는 지도 표시로 확인할 수 있습니다.
 
-- **Enter the Airfield**로 입장합니다. 지도 위 도착·출발 머리글을 탭해 목록을 펼치거나 접을 수 있습니다. 지도에서 항공기, 게이트 또는 유도로를 탭하면 필요한 세부 조작만 나타납니다.
+- 메인 메뉴의 **Continue** 또는 **New Game**으로 입장합니다. 지도 위 도착·출발 머리글을 탭해 목록을 펼치거나 접을 수 있습니다. 지도에서 항공기, 게이트 또는 유도로를 탭하면 필요한 세부 조작만 나타납니다.
 - 일시정지 화면에서 **Plan While Paused**를 고르면 시계를 멈춘 채 시설을 설계할 수 있습니다. 화면의 재생 아이콘으로 다시 진행합니다.
 - 소형기와 중형기의 실루엣, 비행 고도에 따른 그림자, 지상 서비스와 연료 원형 표시, 게이트 푸시백, 새 시설과 완료 알림은 게임 상태를 읽어 표시합니다. 대형기는 국제 단계에서 대형 게이트를 설치한 뒤 운항할 수 있습니다.
 - 공통 아트는 `Checks/make_art.py`, 공항별 배경은 `Checks/make_airport_fields.py`로 다시 생성할 수 있습니다. UI에 포함한 Open Sans의 라이선스와 저작권 고지는 `Assets/AirportFlow/Resources/AirportFlow/Typography/`에 있습니다. 기존 씬에서 에디터 미리보기를 새 디자인으로 다시 만들려면 **Tools → Airport Flow → Setup Game**을 실행하세요.
@@ -98,7 +110,7 @@ bash Checks/archive_ios_testflight.sh YOUR_TEAM_ID 2
 
 ## 무한 모드 콘텐츠 확장
 
-첫 화면의 **Choose Airport** 또는 **Menu → New Game**에서 공항을 직접 선택합니다. 새 게임의 기본 공항은 인천입니다. 확인 화면의 **Start**를 누를 때만 현재 진행이 바뀝니다.
+메인 메뉴의 **New Game**에서 공항을 직접 선택합니다. 새 게임의 기본 공항은 인천입니다. 확인 화면의 **Start**를 누를 때만 현재 진행이 바뀝니다.
 
 | 공항 | 지도와 운영 차이 |
 | --- | --- |

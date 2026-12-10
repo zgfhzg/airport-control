@@ -62,6 +62,40 @@ Check(Math.Abs(patchedTuning.Data.nextSpawn - defaultTuning.Data.nextSpawn - 10f
     "downloaded interval must affect the next demand cycle without changing random order");
 Console.WriteLine("PASS content channel schema, safe ranges, and model integration");
 
+var relaxed = new AirportModel(28, AirportSite.Incheon, AirportDifficulty.Relaxed);
+var standard = new AirportModel(28, AirportSite.Incheon);
+var expert = new AirportModel(28, AirportSite.Incheon, AirportDifficulty.Expert);
+Check(relaxed.Data.nextSpawn > standard.Data.nextSpawn && standard.Data.nextSpawn > expert.Data.nextSpawn &&
+    relaxed.FindFlight(1).fuel > standard.FindFlight(1).fuel && standard.FindFlight(1).fuel > expert.FindFlight(1).fuel,
+    "difficulty affects the opening schedule and holding margin");
+foreach (var airport in new[] {relaxed, standard, expert})
+{
+    airport.Data.nextSpawn = 0;
+    airport.Tick();
+    Check(IsValidSave(airport.Data), "difficulty must produce a valid session");
+}
+Check(relaxed.Data.nextSpawn > standard.Data.nextSpawn && standard.Data.nextSpawn > expert.Data.nextSpawn,
+    "difficulty affects regular traffic after the first spawn");
+var encodedExpert = JsonSerializer.Serialize(expert.Data, contentOptions);
+var restoredExpert = new AirportModel(JsonSerializer.Deserialize<AirportData>(encodedExpert, contentOptions));
+Check(restoredExpert.Data.difficulty == AirportDifficulty.Expert && restoredExpert.Data.nextSpawn == expert.Data.nextSpawn,
+    "resuming keeps the saved difficulty and schedule");
+var legacy = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(standard.Data, contentOptions)).AsObject();
+legacy.Remove("difficulty");
+var legacyStandard = JsonSerializer.Deserialize<AirportData>(legacy.ToJsonString(), contentOptions);
+Check(IsValidSave(legacyStandard) && legacyStandard.difficulty == AirportDifficulty.Standard,
+    "old saves keep the original standard tuning");
+legacyStandard.difficulty = (AirportDifficulty)99;
+Check(!IsValidSave(legacyStandard), "invalid saved difficulties are rejected");
+foreach (var airport in new[] {relaxed, standard, expert})
+{
+    airport.FindFlight(1).fuel = .001f;
+    airport.Tick();
+}
+Check(relaxed.Data.rating > standard.Data.rating && standard.Data.rating > expert.Data.rating,
+    "difficulty also changes the rating loss for a diversion");
+Console.WriteLine("PASS difficulty tuning, saved selection, and legacy Standard restoration");
+
 var model = new AirportModel(42);
 Check(model.Assign(1, 1), "first flight assignment");
 Check(!model.Assign(model.Spawn(true, true).id, 1), "reserved gate");

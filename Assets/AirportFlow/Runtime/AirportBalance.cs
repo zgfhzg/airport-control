@@ -2,12 +2,20 @@ using System;
 
 namespace AirportFlow
 {
+    public enum AirportDifficulty { Standard = 0, Relaxed = 1, Expert = 2 }
     public enum GatePolicy { ProtectMedium, QuickTurnaround }
     public enum RewardOption { Gates, Taxiways, Service, Holding, Runway }
     public enum Bottleneck { None, Gates, Runway, Taxiways, Holding }
 
     internal static class AirportBalance
     {
+        internal static (float ArrivalSpacing, float HoldingTime, float DiversionLoss) Difficulty(AirportDifficulty mode) => mode switch
+        {
+            AirportDifficulty.Relaxed => (1.22f, 1.20f, 8f),
+            AirportDifficulty.Expert => (.88f, .86f, 14f),
+            _ => (1f, 1f, DiversionPenalty)
+        };
+
         internal const int InitialBudget = 24, SmallGateCost = 8, MediumGateCost = 12, LargeGateCost = 18, TaxiwayCost = 1;
         internal const int AirportGateCredits = 2, TaxiwayGrant = 15, FirstAutomationFlight = 1, RewardInterval = 5;
         internal const int SmallReward = 60, MediumReward = 150, LargeReward = 280;
