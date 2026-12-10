@@ -25,7 +25,8 @@ namespace AirportFlow
         private readonly RectTransform draftPanel, buildBubble;
         private readonly Text draftText, bubbleText;
         private readonly CanvasGroup modalFade, pointsFade, highlightFade;
-        private readonly Text highlight;
+        private readonly Text highlight, stageTitle, stageProgress;
+        private readonly RectTransform stageFill;
         private float highlightStart = -10f;
         private float pointsStart = -10;
         private bool modalWasOpen;
@@ -83,6 +84,17 @@ namespace AirportFlow
             rating = Metric(instruments, 118, "RATING");
             budget = Metric(instruments, 224, "BUILD");
             time = Metric(instruments, 330, "TIME");
+            var stagePod = Box(top, "Stage objective", 449, 0, 296, 106, 0, .5f);
+            Panel(stagePod, Glass, false, 22);
+            stageTitle = Label(Box(stagePod, "Current stage", 16, 23, 264, 28, 0, .5f),
+                "", 19, TextAnchor.MiddleLeft, Ink, true);
+            stageProgress = Label(Box(stagePod, "Objective progress", 16, -5, 264, 24, 0, .5f),
+                "", 16, TextAnchor.MiddleLeft, InkSoft, true);
+            var stageTrack = Box(stagePod, "Stage progress track", 16, -29, 264, 6, 0, .5f);
+            Panel(stageTrack, ColorOf("#d9e2d4"), false, 0);
+            stageFill = Rect(stageTrack, "Stage progress fill");
+            Panel(stageFill, Moss, false, 0);
+
             var clockPod = Right(top,0,0,354,112);
             Panel(clockPod, new Color32(46,68,67,245), true, 22);
             MakeButton(Right(clockPod,6,0,108,106), "", () => session.ShowMenu(true), true, out _);
@@ -138,7 +150,7 @@ namespace AirportFlow
 
             footer = Rect(Safe, "Map toolbar", new Vector2(0, 0), new Vector2(1, 0), new Vector2(18, 12), new Vector2(-18, 130));
             Panel(Box(footer, "Tool capsule",0,0,473,112,0,.5f),new Color32(46,68,67,245),true,21);
-            Panel(Right(footer,0,0,350,112),new Color32(46,68,67,245),true,21);
+            Panel(Right(footer,0,0,120,112),new Color32(46,68,67,245),true,21);
             string[] names = { "INSPECT", "TAXIWAY", "ADD GATE", "REMOVE" };
             for (int i = 0; i < operations.Length; i++)
             {
@@ -152,12 +164,10 @@ namespace AirportFlow
             var gateToggle = MakeButton(Box(footer, "Gate type", 481, 0, 144, 106, 0, .5f),
                 "SMALL GATE", session.CycleGateKind, false, out gateKind);
             gateToggle.gameObject.SetActive(false);
-            MakeButton(Right(footer, 6, 0, 108, 106), "+", () => session.ZoomButton(1.25f), false, out _);
-            MakeButton(Right(footer, 121, 0, 108, 106), "−", () => session.ZoomButton(.8f), false, out _);
-            MakeButton(Right(footer, 236, 0, 108, 106), "FIT", () => session.ResetMap(), false, out _);
+            MakeButton(Right(footer, 6, 0, 108, 106), "FIT", session.ResetMap, false, out _);
             focusButton = MakeButton(Box(footer, "Focus aircraft", 482, 0, 142, 106, 0, .5f),
                 "LOCATE", session.FocusSelected, true, out _);
-            best = Label(Right(footer, 359, -4, 182, 38), "", 16, TextAnchor.MiddleRight, InkSoft, true);
+            best = Label(Right(footer, 133, -4, 192, 38), "", 16, TextAnchor.MiddleRight, InkSoft, true);
             draftPanel = Box(Safe, "Construction confirmation", 0, 219, 512, 164, .5f, 0);
             Panel(draftPanel, Paper, true, 19);
             draftText = Label(Box(draftPanel, "Current estimate", 0, 53, 450, 34, .5f, .5f),
@@ -480,8 +490,9 @@ namespace AirportFlow
             Set(rating, Mathf.CeilToInt(data.rating) + "%");
             Set(budget, data.budget.ToString());
             Set(time, Clock(data.time));
+            PaintStage(model);
             Set(best, "SCORE " + data.score + "   /   BEST " + Mathf.Max(session.Best, data.score));
-            best.gameObject.SetActive(Safe.rect.width > 1295 && session.Mode != AirportSession.Tool.Gate);
+            best.gameObject.SetActive(Safe.rect.width > 1000 && session.Mode != AirportSession.Tool.Gate);
             focusButton.gameObject.SetActive(session.Mode == AirportSession.Tool.Inspect && model.FindFlight(session.Selected) != null);
             draftPanel.gameObject.SetActive(session.HasDraft && !session.Modal);
             Set(draftText, session.DraftLabel);
@@ -508,7 +519,7 @@ namespace AirportFlow
             }
             string advisory = model.EventAdvisory;
             Set(trafficLoad, advisory.Length > 0 ? advisory : "HOLD " + holding + "/" + model.HoldingCapacity +
-                "   " + model.Growth.ToString().ToUpperInvariant() + "   RWY " + runwayQueue + "   TAXI " + taxiQueue + (model.ArrivalWave ? "   •   WAVE" : ""));
+                "   RWY " + runwayQueue + "   TAXI " + taxiQueue + (model.ArrivalWave ? "   •   WAVE" : ""));
             if (arrivalList.open) FinishRows(arrivals, inbound, arrivalsContent, arrivalsCount, arrivalsEmpty);
             else Set(arrivalsCount, inbound.ToString());
             if (departureList.open) FinishRows(departures, outbound, departuresContent, departuresCount, departuresEmpty);
@@ -578,6 +589,35 @@ namespace AirportFlow
             highlightStart = Time.unscaledTime;
             Set(highlight, copy);
         }
+
+        private void PaintStage(AirportModel model)
+        {
+            Set(stageTitle, "STAGE " + ((int)model.Growth + 1) + "   ·   " + model.Growth.ToString().ToUpperInvariant());
+            var next = model.NextStageGoal;
+            float progress = 1f;
+            if (!next.HasValue)
+                Set(stageProgress, "ENDLESS OPERATIONS");
+            else
+            {
+                var goal = next.Value;
+                progress = Mathf.Clamp01((float)goal.Completed / goal.Required);
+                if (goal.Completed < goal.Required)
+                    Set(stageProgress, goal.Completed + " / " + goal.Required + " FLIGHTS COMPLETE");
+                else if (model.Data.rating < goal.Rating)
+                    Set(stageProgress, "RAISE RATING TO " + goal.Rating + "%");
+                else
+                {
+                    int missing = goal.Gates - model.ConnectedStageGates();
+                    Set(stageProgress, missing > 0 ? "CONNECT " + missing + (missing == 1 ? " MORE GATE" : " MORE GATES") :
+                        "READY FOR " + goal.Next.ToString().ToUpperInvariant());
+                }
+            }
+            if (!Mathf.Approximately(stageFill.anchorMax.x, progress))
+                stageFill.anchorMax = new Vector2(progress, 1);
+        }
+
+        public void ShowStageClear(AirportStage unlocked) =>
+            Highlight("STAGE " + (int)unlocked + " CLEAR  ·  " + unlocked.ToString().ToUpperInvariant());
 
         public void ShowCompletion(int earned)
         {
@@ -786,7 +826,11 @@ namespace AirportFlow
                 return;
             }
             Set(modalHeading, "AIRPORT FLOW");
-            Set(modalBody, model.Data.site + "  /  " + model.Growth + "\n" + model.SiteDescription);
+            var next = model.NextStageGoal;
+            Set(modalBody, next.HasValue
+                ? model.Data.site + "  /  NEXT: " + next.Value.Next +
+                    "\nComplete " + next.Value.Required + " stage flights · rating " + next.Value.Rating + "% · " + next.Value.Gates + " connected gates"
+                : model.Data.site + "  /  HUB\n" + model.SiteDescription);
             ModalAction(0, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
             ModalAction(1, "CONTROL POLICIES", () => session.ShowControls(true));
             ModalAction(2, "SOUND & HAPTICS", () => session.ShowAudio(true));

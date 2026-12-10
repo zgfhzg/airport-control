@@ -50,17 +50,35 @@ namespace AirportFlow
 
         private bool SiteConnection(int node) => BuildableTerrain(node) || node == Entry || node == Exit;
 
+        internal (AirportStage Next, int Completed, int Required, float Rating, int Gates)? NextStageGoal
+        {
+            get
+            {
+                int current = (int)Growth;
+                int next = current + 1;
+                if (next >= AirportContent.FlightTargets.Length) return null;
+                int start = AirportContent.FlightTargets[current];
+                return ((AirportStage)next, Math.Max(0, Data.flightsHandled - start),
+                    AirportContent.FlightTargets[next] - start, AirportContent.RatingTargets[next], AirportContent.GateTargets[next]);
+            }
+        }
+
+        internal int ConnectedStageGates()
+        {
+            int connected = 0;
+            foreach (var gate in Data.gates) if (GateConnected(gate)) connected++;
+            return connected;
+        }
+
         private void UpdateGrowth()
         {
-            int next = (int)Data.stage + 1;
-            if (next >= AirportContent.FlightTargets.Length ||
-                Data.flightsHandled < AirportContent.FlightTargets[next] ||
-                Data.rating < AirportContent.RatingTargets[next] ||
-                Data.gates.Count < AirportContent.GateTargets[next]) return;
-            int reachable = 0;
-            foreach (var gate in Data.gates) if (GateConnected(gate)) reachable++;
-            if (reachable < AirportContent.GateTargets[next]) return;
-            Data.stage = (AirportStage)next;
+            var next = NextStageGoal;
+            if (!next.HasValue) return;
+            var goal = next.Value;
+            if (goal.Completed < goal.Required || Data.rating < goal.Rating || Data.gates.Count < goal.Gates ||
+                ConnectedStageGates() < goal.Gates) return;
+
+            Data.stage = goal.Next;
             Emit("Airport graduated to " + Data.stage + ".");
             Cue?.Invoke(AirportCue.Expansion);
         }

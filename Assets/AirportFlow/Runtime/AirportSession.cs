@@ -229,12 +229,12 @@ namespace AirportFlow
                 {
                     int completed = Model.Data.flightsHandled;
                     int score = Model.Data.score;
+                    AirportStage stage = Model.Growth;
                     using (simulationMarker.Auto()) Model.Tick();
-                    if (Model.Data.flightsHandled != completed)
-                    {
-                        hud.ShowCompletion(Model.Data.score - score);
-                        Save();
-                    }
+                    bool completedFlight = Model.Data.flightsHandled != completed;
+                    bool clearedStage = Model.Growth != stage;
+                    if (completedFlight) hud.ShowCompletion(Model.Data.score - score);
+                    if (completedFlight || clearedStage) Save();
                     if (TrafficStudy.Measuring) TrafficStudy.Observe(Model.ReadTraffic());
                     if (!recordAlerted && recordThreshold > 0 && Model.Data.score > recordThreshold)
                     {
@@ -243,6 +243,7 @@ namespace AirportFlow
                         Sound.Queue(AirportCue.Record);
                         hud.Highlight("NEW BEST  ·  " + Model.Data.score);
                     }
+                    if (clearedStage) hud.ShowStageClear(Model.Growth);
                     Best = Mathf.Max(Best, Model.Data.score);
                     if (Model.Ended || Model.Data.reward)
                     {
@@ -336,9 +337,6 @@ namespace AirportFlow
             targetPosition = new Vector3(point.x, point.y, -10) - SafeCenterOffset(targetSize);
             ClampCamera();
         }
-
-        internal void ZoomButton(float factor) =>
-            ZoomAt(new Vector2(Screen.width * .5f, Screen.height * .5f), factor);
 
         private Rect CameraSafeArea => previousSafe.width > 0 && previousSafe.height > 0
             ? previousSafe : new Rect(0, 0, previousWidth, previousHeight);
