@@ -8,6 +8,7 @@
   <ItemGroup>
     <None Include="../Content/airport-content-v1.json" Link="airport-content-v1.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportModel.cs" Link="AirportModel.cs" />
+    <Compile Include="../Assets/AirportFlow/Runtime/AirportMissions.cs" Link="AirportMissions.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportBalance.cs" Link="AirportBalance.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportOperations.cs" Link="AirportOperations.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportTraffic.cs" Link="AirportTraffic.cs" />

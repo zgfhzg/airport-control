@@ -96,6 +96,57 @@ Check(relaxed.Data.rating > standard.Data.rating && standard.Data.rating > exper
     "difficulty also changes the rating loss for a diversion");
 Console.WriteLine("PASS difficulty tuning, saved selection, and legacy Standard restoration");
 
+var fukuoka = AirportMission.Fukuoka;
+var freeOperations = new AirportModel(31, AirportSite.Incheon, AirportDifficulty.Expert);
+var beforeMission = JsonSerializer.Serialize(freeOperations.Data, contentOptions);
+var challenge = StartMission(fukuoka);
+Check(challenge.Data.site == AirportSite.Fukuoka && challenge.Data.gates.Count == 2 &&
+    challenge.MissionForecast() == (1, 1, 23f), "mission opens with the planned gates and next-minute traffic");
+var baselineTraffic = new List<(float Time, bool Medium)> { (0, challenge.FindFlight(1).medium) };
+var ignoredMission = StartMission(fukuoka);
+Check(!challenge.EditTaxiway(EdgeKey(Entry, Node(5, 9)), -1) &&
+    !challenge.CanBuildGate(Node(11, 6), false) && !challenge.SetAutomation(true),
+    "two-gate challenge keeps its layout fixed and requires player clearance");
+for (int i = 0; i < 6000 && !challenge.MissionFinished; i++)
+{
+    Dispatch(challenge);
+    int before = challenge.Data.nextId;
+    challenge.Tick();
+    if (challenge.Data.nextId > before)
+        baselineTraffic.Add((challenge.Data.time, challenge.FindFlight(before).medium));
+    if (i % 20 == 0) Check(IsValidSave(challenge.Data), "mission traffic reservations remain valid");
+}
+Check(challenge.MissionCleared && challenge.Data.flightsHandled == fukuoka.Arrivals.Length &&
+    challenge.Data.diversions == 0 && challenge.Data.time < fukuoka.Deadline &&
+    challenge.MissionClearanceDelay <= fukuoka.ClearanceGoal && !challenge.Data.reward,
+    $"prompt manual clearances complete the challenge and bonus ({challenge.Data.flightsHandled} flights, {challenge.Data.time}s)");
+float finishTime = challenge.Data.time;
+Advance(challenge, 10);
+Check(challenge.Data.time == finishTime && challenge.Data.flightsHandled == fukuoka.Arrivals.Length,
+    "the mission clock and score stop at completion");
+var replayTraffic = new List<(float Time, bool Medium)> { (0, ignoredMission.FindFlight(1).medium) };
+for (int i = 0; i < 6000 && !ignoredMission.MissionFinished; i++)
+{
+    foreach (var waiting in ignoredMission.Data.flights)
+    {
+        if (waiting.state != FlightState.Holding) continue;
+        foreach (var available in ignoredMission.Data.gates)
+            if (ignoredMission.Assign(waiting.id, available.id)) break;
+    }
+    int before = ignoredMission.Data.nextId;
+    ignoredMission.Tick();
+    if (ignoredMission.Data.nextId > before)
+        replayTraffic.Add((ignoredMission.Data.time, ignoredMission.FindFlight(before).medium));
+}
+Check(baselineTraffic.SequenceEqual(replayTraffic) && baselineTraffic.Count == fukuoka.Arrivals.Length,
+    "successful and unsuccessful runs receive exactly the same fixed schedule");
+Check(ignoredMission.MissionFinished && !ignoredMission.MissionCleared &&
+    ignoredMission.MissionBottleneck().Cause == Bottleneck.Gates && ignoredMission.MissionBottleneck().Seconds > 10f,
+    "leaving serviced aircraft at gates calls out gate availability as the bottleneck");
+Check(beforeMission == JsonSerializer.Serialize(freeOperations.Data, contentOptions),
+    "mission traffic does not mutate another active airport");
+Console.WriteLine($"PASS Fukuoka mission: six departures in {finishTime:0}s, fixed replay, clean bonus, and gate bottleneck");
+
 var model = new AirportModel(42);
 Check(model.Assign(1, 1), "first flight assignment");
 Check(!model.Assign(model.Spawn(true, true).id, 1), "reserved gate");

@@ -326,7 +326,7 @@ namespace AirportFlow
         {
             var flight = FindFlight(flightId);
             var gate = FindGate(gateId);
-            if (Ended || !CanAssign(flight, gate)) return false;
+            if (Ended || MissionFinished || !CanAssign(flight, gate)) return false;
             if (!FindRoute(Exit, gate.node, flight.id, false, flight.route)) return false;
             gate.owner = flight.id;
             flight.gate = gate.id;
@@ -340,7 +340,7 @@ namespace AirportFlow
         public bool CancelLanding(int id)
         {
             var flight = FindFlight(id);
-            if (Ended || flight == null || flight.state != FlightState.LandingQueued) return false;
+            if (Ended || MissionFinished || flight == null || flight.state != FlightState.LandingQueued) return false;
             var gate = FindGate(flight.gate);
             if (gate == null || gate.owner != flight.id) return false;
 
@@ -358,7 +358,7 @@ namespace AirportFlow
         public bool Depart(int id, bool useAuxiliary = false)
         {
             var flight = FindFlight(id);
-            if (Ended || flight == null || flight.state != FlightState.Ready) return false;
+            if (Ended || MissionFinished || flight == null || flight.state != FlightState.Ready) return false;
             bool auxiliary = useAuxiliary;
             if (useAuxiliary)
             {
@@ -368,6 +368,8 @@ namespace AirportFlow
             flight.auxiliaryDeparture = auxiliary;
             flight.routeRevision = LayoutRevision;
             flight.outbound = true;
+            if (Mission != null)
+                missionProgress.SlowestClearance = Math.Max(missionProgress.SlowestClearance, Data.time - flight.readyAt);
             flight.taxiSeconds = 0;
             Transition(flight, FlightState.TaxiOut);
             Emit(flight.Code + (auxiliary ? " cleared for takeoff on 27L." : " cleared for takeoff."));
@@ -408,7 +410,7 @@ namespace AirportFlow
 
         public bool BuildTaxiway(IReadOnlyList<int> plan, int cost)
         {
-            if (Ended || plan.Count < 2 || cost < 1 || cost > (plan.Count - 1) * AirportBalance.TaxiwayCost || cost > Data.budget) return false;
+            if (Ended || Mission != null || plan.Count < 2 || cost < 1 || cost > (plan.Count - 1) * AirportBalance.TaxiwayCost || cost > Data.budget) return false;
             var newEdges = new List<Taxiway>(plan.Count - 1);
             var checkedLinks = new HashSet<int>();
             for (int i = 1; i < plan.Count; i++)
@@ -436,7 +438,7 @@ namespace AirportFlow
         public bool CanBuildGate(int node, bool medium, bool large = false)
         {
             int cost = GateCost(medium, large);
-            if (Ended || (large && Growth < AirportStage.International) || !BuildableTerrain(node) || Y(node) > 6 || GateAt(node) != null ||
+            if (Ended || Mission != null || (large && Growth < AirportStage.International) || !BuildableTerrain(node) || Y(node) > 6 || GateAt(node) != null ||
                 adjacent[node]?.Count != 1 || Data.budget < cost) return false;
             foreach (var flight in Data.flights)
                 if (flight.node == node || flight.next == node || flight.route.Contains(node)) return false;
@@ -460,7 +462,7 @@ namespace AirportFlow
 
         public bool EditTaxiway(int key, int direction)
         {
-            if (Ended || direction < -1 || direction > 2 || !edges.TryGetValue(key, out var edge)) return false;
+            if (Ended || Mission != null || direction < -1 || direction > 2 || !edges.TryGetValue(key, out var edge)) return false;
             if (edge.direction == direction) return true;
             if (edgeOwners.ContainsKey(key)) return false;
             var updates = new List<(Flight flight, List<int> route)>();
@@ -671,21 +673,25 @@ namespace AirportFlow
             Data.score += reward;
             Data.rating = Math.Min(100, Data.rating + AirportBalance.CompletionRatingRecovery);
             Data.budget += flight.large ? 3 : flight.medium ? 2 : 1;
-            if (Data.flightsHandled % AirportBalance.RewardInterval == 0) Data.reward = true;
+            if (Mission == null && Data.flightsHandled % AirportBalance.RewardInterval == 0) Data.reward = true;
             Emit(flight.Code + " departed  +" + reward);
             Cue?.Invoke(AirportCue.Departure);
-            if (Data.flightsHandled == AirportBalance.FirstAutomationFlight) Emit("Auto dispatch unlocked. Open Control in the menu.");
+            if (Mission == null && Data.flightsHandled == AirportBalance.FirstAutomationFlight) Emit("Auto dispatch unlocked. Open Control in the menu.");
         }
 
         public void Tick()
         {
-            if (Ended || Data.reward) return;
+            if (Ended || Data.reward || MissionFinished) return;
             const float dt = Step;
             Data.time += dt;
             if (RunwayOccupied) RunwayBusySeconds += dt;
-            UpdateGrowth();
-            AdvanceEvents();
-            AdvanceDemand();
+            if (Mission == null)
+            {
+                UpdateGrowth();
+                AdvanceEvents();
+                AdvanceDemand();
+            }
+            else AdvanceMissionDemand();
             AdmitApproaches();
             bool retry = Data.time >= nextInspection;
             if (retry) nextInspection = Data.time + AirportBalance.ReviewInterval;
@@ -750,11 +756,12 @@ namespace AirportFlow
             }
             ApplyOperatingStress(dt);
             Data.rating = Math.Max(0, Data.rating);
-            if (!Ended && !Data.reward)
+            if (!Ended && !Data.reward && !MissionFinished)
             {
                 ScheduleRunway(false);
                 if (Data.auxiliaryRunway) ScheduleRunway(true);
             }
+            if (Mission != null) RecordMissionWait(dt);
         }
 
         private void RemoveFlight(int index, Flight flight)

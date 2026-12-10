@@ -32,6 +32,7 @@ namespace AirportFlow
         internal bool Menu { get; private set; }
         internal bool Home { get; private set; } = true;
         internal bool HomeDifficulty { get; private set; }
+        internal bool MissionBriefing { get; private set; }
         internal AirportDifficulty PreferredDifficulty { get; private set; }
         internal bool CanContinue => sessionStarted && !Model.Ended;
         internal bool PauseMenu { get; private set; }
@@ -53,7 +54,7 @@ namespace AirportFlow
         internal AirportSite NextSite { get; private set; }
         internal string SiteHint => AirportContent.SiteHint(NextSite);
         internal bool CanAutoStart { get; private set; }
-        internal bool Modal => Home || PauseMenu || Menu || Model.Ended || Model.Data.reward;
+        internal bool Modal => Home || PauseMenu || Menu || Model.Ended || Model.MissionFinished || Model.Data.reward;
         internal float Zoom => fittedSize / airportCamera.orthographicSize;
         internal bool HasDraft => draftTool.HasValue;
         internal string DraftLabel => draftTool == Tool.Remove ? "Remove selected taxiway?" :
@@ -86,6 +87,7 @@ namespace AirportFlow
         private Vector3 targetPosition;
         private AirportHud hud;
         private AirportMap map;
+        private AirportModel operationBeforeMission;
         private EventSystem eventSystem;
         private PointerEventData pointerData;
         private float nextHud, nextSave, fittedSize;
@@ -246,7 +248,7 @@ namespace AirportFlow
                     if (completedFlight) hud.ShowCompletion(Model.Data.score - score);
                     if (completedFlight || clearedStage) Save();
                     if (TrafficStudy.Measuring) TrafficStudy.Observe(Model.ReadTraffic());
-                    if (!recordAlerted && recordThreshold > 0 && Model.Data.score > recordThreshold)
+                    if (Model.Mission == null && !recordAlerted && recordThreshold > 0 && Model.Data.score > recordThreshold)
                     {
                         recordAlerted = true;
                         Haptic(3);
@@ -254,8 +256,8 @@ namespace AirportFlow
                         hud.Highlight("NEW BEST  ·  " + Model.Data.score);
                     }
                     if (clearedStage) hud.ShowStageClear(stage + 1, currentStage);
-                    Best = Mathf.Max(Best, Model.Data.score);
-                    if (Model.Ended || Model.Data.reward)
+                    if (Model.Mission == null) Best = Mathf.Max(Best, Model.Data.score);
+                    if (Model.Ended || Model.MissionFinished || Model.Data.reward)
                     {
                         clock.Reset();
                         CancelGesture();
@@ -730,6 +732,7 @@ namespace AirportFlow
 
         internal void SetTool(Tool tool)
         {
+            if (Model.Mission != null && tool != Tool.Inspect) return;
             CancelDraft();
             Mode = tool;
             Selected = 0;
@@ -798,12 +801,37 @@ namespace AirportFlow
 
         internal void ReturnHome()
         {
-            Save(flush: true);
+            if (Model.Mission != null)
+            {
+                SwitchOperation(operationBeforeMission, startPaused: true);
+                operationBeforeMission = null;
+            }
+            else Save(flush: true);
             Paused = Home = true;
             PauseMenu = false;
             clock.Reset();
             CancelDraft();
             ShowMenu(false);
+        }
+
+        internal void OpenMissions()
+        {
+            ShowMenu(true);
+            MissionBriefing = true;
+            hud.Refresh();
+        }
+
+        internal void LaunchFukuokaMission()
+        {
+            if (Model.Mission == null)
+            {
+                if (!Home || !MissionBriefing) return;
+                operationBeforeMission = Model;
+            }
+            else if (!Model.MissionFinished) return;
+            SwitchOperation(AirportModel.StartMission(AirportMission.Fukuoka), startPaused: false);
+            Sound?.RequestAudio();
+            hud.Refresh();
         }
 
         internal void OpenHomeDifficulty()
@@ -882,7 +910,7 @@ namespace AirportFlow
         {
             if (visible) CancelDraft();
             Menu = visible;
-            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = HomeDifficulty = false;
+            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = HomeDifficulty = MissionBriefing = false;
             PendingFacility = null;
             CancelGesture();
             if (visible && !Home) Save();
@@ -997,20 +1025,29 @@ namespace AirportFlow
 
         internal void Restart()
         {
+            var airport = ConfirmRestart ? NewModel(NextSite, PreferredDifficulty) : NewModel(Model.Data.site, Model.Data.difficulty);
+            sessionStarted = true;
+            SwitchOperation(airport, startPaused: true);
+            Save();
+            hud.Refresh();
+        }
+
+        private void SwitchOperation(AirportModel next, bool startPaused)
+        {
             CancelDraft();
             urgentAlerts.Clear();
             recordAlerted = false;
             recordThreshold = Best;
             Model.Cue -= OnCue;
-            Model = ConfirmRestart ? NewModel(NextSite, PreferredDifficulty) : NewModel(Model.Data.site, Model.Data.difficulty);
-            sessionStarted = true;
+            Model = next;
             Model.LiveContent = ContentUpdates.Current;
             Model.Cue += OnCue;
             Sound.ResetMood();
             Selected = SelectedGate = 0;
             SelectedEdge = -1;
-            CanAutoStart = Paused = true;
-            Home = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = HomeDifficulty = Menu = false;
+            CanAutoStart = Paused = startPaused;
+            Home = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu =
+                ConfirmRestart = SitePicker = HomeDifficulty = MissionBriefing = Menu = false;
             PendingFacility = null;
             TrafficStudy = new TrafficComparison();
             LargeGate = MediumGate = false;
@@ -1019,8 +1056,6 @@ namespace AirportFlow
             Mode = Tool.Inspect;
             clock.Reset();
             ResetCamera();
-            Save();
-            hud.Refresh();
         }
 
         internal void SetHaptics()
@@ -1071,7 +1106,7 @@ namespace AirportFlow
 
         private void Save(bool flush = false)
         {
-            if (Model == null || !sessionStarted || Home) return;
+            if (Model == null || Model.Mission != null || !sessionStarted || Home) return;
             using (saveMarker.Auto())
             {
                 Best = Mathf.Max(Best, Model.Data.score);

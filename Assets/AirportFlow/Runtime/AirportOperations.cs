@@ -26,7 +26,7 @@ namespace AirportFlow
         private readonly List<(Gate gate, float cost)> availableGates = new List<(Gate, float)>(12);
         private readonly RewardOption[] offers = new RewardOption[3];
 
-        public bool AutomationUnlocked => Data.flightsHandled >= AirportBalance.FirstAutomationFlight;
+        public bool AutomationUnlocked => Mission == null && Data.flightsHandled >= AirportBalance.FirstAutomationFlight;
         public int HoldingCapacity => AirportBalance.InitialHoldingSlots + Data.holdingUpgrades;
         public float RunwaySeparation => AirportBalance.BaseRunwaySeparation - Data.runwayUpgrades * AirportBalance.RunwayUpgradeStep + WeatherSpacing;
         public int HoldingCount { get; private set; }

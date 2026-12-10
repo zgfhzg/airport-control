@@ -25,6 +25,7 @@ namespace AirportFlow
         private readonly Image[] airportCards = new Image[WorldAirports.Selectable.Length];
         private readonly Text rating, time, score, budget, pauseLabel, speedLabel, runway, selection, hint, status, best, trafficLoad, points;
         private readonly Image timeIcon;
+        private readonly Text budgetCaption;
         private readonly Button focusButton, facilityButton;
         private readonly Text auxiliaryStatus;
         private readonly RectTransform draftPanel, buildBubble, actionCard, gateToast;
@@ -56,7 +57,7 @@ namespace AirportFlow
         private readonly Text arrivalsCount, departuresCount, arrivalsEmpty, departuresEmpty;
         private readonly Text gateKind;
         private readonly FlightList arrivalList, departureList;
-        private readonly RectTransform infoPanel;
+        private readonly RectTransform infoPanel, toolCapsule;
         private float hintUntil;
         private readonly bool[] detailVisible = new bool[4];
         private readonly bool[] modalVisible = new bool[5];
@@ -92,10 +93,10 @@ namespace AirportFlow
                 new Vector2(18, -122), new Vector2(-18, -10));
             var instruments = Box(top,"Instruments",0,0,435,106,0,.5f);
             Panel(instruments, Chrome, true, 22);
-            score = Metric(instruments, 12, "HANDLED");
-            rating = Metric(instruments, 118, "RATING");
-            budget = Metric(instruments, 224, "BUILD");
-            time = Metric(instruments, 330, "TIME");
+            score = Metric(instruments, 12, "HANDLED", out _);
+            rating = Metric(instruments, 118, "RATING", out _);
+            budget = Metric(instruments, 224, "BUILD", out budgetCaption);
+            time = Metric(instruments, 330, "TIME", out _);
             var stagePod = Box(top, "Stage objective", 449, 0, 296, 106, 0, .5f);
             Panel(stagePod, Glass, false, 22);
             stageTitle = Label(Box(stagePod, "Current stage", 16, 23, 264, 28, 0, .5f),
@@ -165,7 +166,8 @@ namespace AirportFlow
             hintPod.gameObject.SetActive(false);
 
             footer = Rect(operationHud, "Map toolbar", new Vector2(0, 0), new Vector2(1, 0), new Vector2(18, 12), new Vector2(-18, 130));
-            Panel(Box(footer, "Tool capsule",0,0,473,112,0,.5f),Chrome,true,21);
+            toolCapsule = Box(footer, "Tool capsule", 0, 0, 473, 112, 0, .5f);
+            Panel(toolCapsule, Chrome, true, 21);
             Panel(Right(footer,0,0,120,112),Chrome,true,21);
             string[] names = { "INSPECT", "TAXIWAY", "ADD GATE", "REMOVE" };
             for (int i = 0; i < operations.Length; i++)
@@ -231,7 +233,7 @@ namespace AirportFlow
 
             homeRoot = Rect(Safe, "Main menu");
             Panel(homeRoot, new Color32(22, 34, 49, 92), true, 0);
-            var homeCard = Box(homeRoot, "Main menu panel", 42, 0, 600, 690, 0, .5f);
+            var homeCard = Box(homeRoot, "Main menu panel", 42, 0, 600, 750, 0, .5f);
             Panel(homeCard, new Color32(25, 38, 54, 245), true, 24);
             Label(HomeRow(homeCard, "Game title", 40, 74), "AIRPORT FLOW", 53, TextAnchor.MiddleLeft, White, true);
             Label(HomeRow(homeCard, "Subtitle", 124, 30), "Keep the airport moving.",
@@ -241,8 +243,9 @@ namespace AirportFlow
             savedGame = Label(HomeRow(homeCard, "Saved game", 291, 34), "",
                 17, TextAnchor.MiddleLeft, ColorOf("#bdcfde"), true);
             MakeButton(HomeRow(homeCard, "New game", 340, 86), "NEW GAME", session.AskRestart, false, out _);
-            MakeButton(HomeRow(homeCard, "Settings", 440, 86), "SETTINGS", () => session.ShowMenu(true), true, out _);
-            MakeButton(HomeRow(homeCard, "Difficulty", 540, 86), "", session.OpenHomeDifficulty, true, out difficultyButton);
+            MakeButton(HomeRow(homeCard, "Missions", 440, 86), "MISSIONS", session.OpenMissions, true, out _);
+            MakeButton(HomeRow(homeCard, "Settings", 540, 86), "SETTINGS", () => session.ShowMenu(true), true, out _);
+            MakeButton(HomeRow(homeCard, "Difficulty", 640, 86), "", session.OpenHomeDifficulty, true, out difficultyButton);
 
             modalRoot = Rect(Safe, "Session overlay");
             modalFade = modalRoot.gameObject.AddComponent<CanvasGroup>();
@@ -404,10 +407,10 @@ namespace AirportFlow
             return image;
         }
 
-        private static Text Metric(RectTransform parent, float x, string label)
+        private static Text Metric(RectTransform parent, float x, string label, out Text caption)
         {
             var box = Box(parent, label, x, 0, 96, 64, 0, .5f);
-            Label(Box(box, "Caption", 0, -17, 98, 22, .5f, .5f), label, 12, TextAnchor.MiddleCenter, ColorOf("#bacbd9"), true);
+            caption = Label(Box(box, "Caption", 0, -17, 98, 22, .5f, .5f), label, 12, TextAnchor.MiddleCenter, ColorOf("#bacbd9"), true);
             return Label(Box(box, "Value", 0, 9, 98, 38, .5f, .5f), "0", 27, TextAnchor.MiddleCenter, White, true);
         }
 
@@ -572,11 +575,12 @@ namespace AirportFlow
             var data = model.Data;
             Set(score, data.flightsHandled.ToString());
             Set(rating, Mathf.CeilToInt(data.rating) + "%");
-            Set(budget, data.budget.ToString());
+            Set(budgetCaption, model.Mission == null ? "BUILD" : "GATES");
+            Set(budget, (model.Mission == null ? data.budget : data.gates.Count).ToString());
             Set(time, Clock(data.time));
             PaintStage(model);
             Set(best, "SCORE " + data.score + "   /   BEST " + Mathf.Max(session.Best, data.score));
-            best.gameObject.SetActive(Safe.rect.width > 1000 && session.Mode != AirportSession.Tool.Gate);
+            best.gameObject.SetActive(model.Mission == null && Safe.rect.width > 1000 && session.Mode != AirportSession.Tool.Gate);
             focusButton.gameObject.SetActive(session.Mode == AirportSession.Tool.Inspect && model.FindFlight(session.Selected) != null);
             draftPanel.gameObject.SetActive(session.HasDraft && !session.Modal);
             Set(draftText, session.DraftLabel);
@@ -600,7 +604,8 @@ namespace AirportFlow
                 }
             }
             string advisory = model.EventAdvisory;
-            Set(trafficLoad, advisory.Length > 0 ? advisory : "HOLD " + holding + "/" + model.HoldingCapacity +
+            Set(trafficLoad, model.Mission != null ? MissionTrafficForecast(model) : advisory.Length > 0 ? advisory :
+                "HOLD " + holding + "/" + model.HoldingCapacity +
                 "   RWY " + runwayQueue + "   TAXI " + taxiQueue + (model.ArrivalWave ? "   •   WAVE" : ""));
             if (arrivalList.open) FinishRows(arrivals, inbound, arrivalsContent, arrivalsCount, arrivalsEmpty);
             else Set(arrivalsCount, inbound.ToString());
@@ -619,12 +624,14 @@ namespace AirportFlow
                     !model.AuxiliaryRunwayLinked ? "LINK TAXIWAY" :
                     data.time < data.auxiliaryRunwayAvailableAt ? "SEPARATION" : "DEPARTURES"));
             }
-            trafficLoad.transform.parent.gameObject.SetActive(session.Zoom > 1.05f || advisory.Length > 0 || model.ArrivalWave || model.CurrentBottleneck != Bottleneck.None);
+            trafficLoad.transform.parent.gameObject.SetActive(model.Mission != null || session.Zoom > 1.05f || advisory.Length > 0 || model.ArrivalWave || model.CurrentBottleneck != Bottleneck.None);
             Set(runway, usingRunway != null ? "RWY 09/27   •   " + usingRunway.Code :
                 data.time < data.runwayAvailableAt ? "RWY 09/27   •   SEPARATION" :
                 model.RunwayExitBlocked ? "RWY 09/27   •   EXIT OCCUPIED" : "RWY 09/27   •   CLEAR");
+            toolCapsule.sizeDelta = new Vector2(model.Mission == null ? 473 : 124, 112);
             for (int i = 0; i < operations.Length; i++)
             {
+                operations[i].gameObject.SetActive(model.Mission == null || i == (int)AirportSession.Tool.Inspect);
                 bool selected = i == (int)session.Mode;
                 ((Image)operations[i].targetGraphic).color = selected ? ColorOf("#efd498") : ColorOf("#465b71");
                 toolCaptions[i].color = toolIcons[i].color = selected ? Ink : White;
@@ -638,7 +645,7 @@ namespace AirportFlow
                 session.Mode == AirportSession.Tool.Gate ? "Tap a connected endpoint below the taxi spine" :
                 session.Mode == AirportSession.Tool.Remove ? "Tap an unreserved taxiway to remove it" :
                 data.time == 0 ? "Select an arrival, then tap a free gate" :
-                !data.automatic && data.flightsHandled == 1 ? "AUTO DISPATCH UNLOCKED  •  Menu → Control" :
+                model.Mission == null && !data.automatic && data.flightsHandled == 1 ? "AUTO DISPATCH UNLOCKED  •  Menu → Control" :
                 model.ArrivalWave ? "ARRIVAL WAVE  •  More flights are approaching" :
                 model.Log.Count > 0 ? model.Log[0] : "";
             Set(status, model.Deadlock.Count > 0 ? model.DeadlockDetail + "  •  Add a bypass at the red segment" :
@@ -700,6 +707,14 @@ namespace AirportFlow
 
         private void PaintStage(AirportModel model)
         {
+            if (model.Mission != null)
+            {
+                int target = model.Mission.Arrivals.Length;
+                Set(stageTitle, "FUK   ·   " + model.Data.flightsHandled + " / " + target + " FLIGHTS");
+                Set(stageProgress, Clock(Mathf.Ceil(model.Mission.Deadline - model.Data.time)) + " LEFT");
+                stageFill.anchorMax = new Vector2((float)model.Data.flightsHandled / target, 1);
+                return;
+            }
             var next = model.NextStageGoal;
             string location = WorldAirports.Profile(model.Data.site).Code ?? model.Growth.ToString().ToUpperInvariant();
             Set(stageTitle, next.HasValue ? "STAGE " + (model.StageIndex + 1) + "/" + AirportModel.StageCount +
@@ -982,6 +997,49 @@ namespace AirportFlow
                 () => session.SetDifficulty(difficulty));
         }
 
+        private static string MissionTrafficForecast(AirportModel model)
+        {
+            var forecast = model.MissionForecast();
+            if (float.IsPositiveInfinity(forecast.NextIn)) return "ALL SCHEDULED ARRIVALS IN";
+            string next = Clock(Mathf.Ceil(forecast.NextIn));
+            return "NEXT 60s   ·   " + forecast.Small + " SMALL   " + forecast.Medium + " MED   ·   ETA " + next;
+        }
+
+        private void PaintMissionBriefing()
+        {
+            var mission = AirportMission.Fukuoka;
+            Set(modalHeading, mission.Title);
+            Set(modalBody, "Complete " + mission.Arrivals.Length + " flights in " + Clock(mission.Deadline) + " with two gates.\n" +
+                "Bonus: clear each takeoff within " + mission.ClearanceGoal + "s of service.");
+            ModalAction(0, "START MISSION", session.LaunchFukuokaMission);
+            ModalAction(1, "BACK", () => session.ShowMenu(false));
+        }
+
+        private void PaintMissionResult(AirportModel model)
+        {
+            Set(modalHeading, model.MissionCleared ? "Mission cleared" : "Mission incomplete");
+            var report = model.MissionBottleneck();
+            string area = report.Cause switch
+            {
+                Bottleneck.Gates => "gate availability",
+                Bottleneck.Runway => "runway queue",
+                Bottleneck.Taxiways => "taxiway wait",
+                Bottleneck.Holding => "holding capacity",
+                _ => ""
+            };
+            string wait = area.Length == 0 ? "No sustained queues." :
+                "Most waiting: " + area + "  ·  " + Clock(Mathf.Ceil(report.Seconds));
+            if (report.Hotspot != null)
+                wait += "  [" + AirportModel.X(report.Hotspot.a) + "," + AirportModel.Y(report.Hotspot.a) + "–" +
+                    AirportModel.X(report.Hotspot.b) + "," + AirportModel.Y(report.Hotspot.b) + "]";
+            bool bonus = model.MissionCleared && model.MissionClearanceDelay <= model.Mission.ClearanceGoal;
+            Set(modalBody, model.Data.flightsHandled + "/" + model.Mission.Arrivals.Length + " flights  ·  " +
+                model.Data.diversions + " diverted  ·  " + Clock(model.Data.time) + "\n" + wait +
+                "\nFast departure bonus: " + (bonus ? "earned" : "missed"));
+            ModalAction(0, "RETRY SAME SCHEDULE", session.LaunchFukuokaMission);
+            ModalAction(1, "MAIN MENU", session.ReturnHome);
+        }
+
         private void PaintModal(AirportModel model)
         {
             bool overlayOpen = session.Home ? session.Menu : session.Modal;
@@ -1021,6 +1079,18 @@ namespace AirportFlow
                 ModalAction(0, "START   " + airport.Code, session.Restart);
                 ModalAction(1, "CHANGE AIRPORT", session.ReopenAirportPicker);
                 ModalAction(2, "CANCEL", session.ExitAirportSelection);
+                return;
+            }
+            if (session.Home && session.MissionBriefing)
+            {
+                modalCard.sizeDelta = new Vector2(620, 423);
+                PaintMissionBriefing();
+                return;
+            }
+            if (model.MissionFinished)
+            {
+                modalCard.sizeDelta = new Vector2(620, 423);
+                PaintMissionResult(model);
                 return;
             }
             if (!session.Home && model.Ended)
@@ -1109,11 +1179,14 @@ namespace AirportFlow
                 string strategy = model.Data.gatePolicy == GatePolicy.ProtectMedium
                     ? "Protect the last medium stand for larger aircraft."
                     : "Match stands by predicted taxi time, including congestion.";
-                Set(modalBody, "Auto dispatch assigns arrivals and clears serviced flights.\n" + strategy);
+                Set(modalBody, model.Mission != null ? "Choose which operation the runway should prioritize." :
+                    "Auto dispatch assigns arrivals and clears serviced flights.\n" + strategy);
                 ModalAction(0, model.AutomationUnlocked ? "AUTO DISPATCH   /   " + (model.Data.automatic ? "ON" : "OFF") :
-                    "AUTO DISPATCH   /   HANDLE ONE FLIGHT TO UNLOCK", model.AutomationUnlocked ? (Action)session.ToggleAutomation : null);
+                    model.Mission != null ? "MANUAL DISPATCH   /   MISSION" : "AUTO DISPATCH   /   HANDLE ONE FLIGHT TO UNLOCK",
+                    model.AutomationUnlocked ? (Action)session.ToggleAutomation : null);
                 ModalAction(1, "RUNWAY PRIORITY   /   " + model.Data.policy.ToString().ToUpperInvariant(), session.CyclePolicy);
-                ModalAction(2, "GATE POLICY   /   " + (model.Data.gatePolicy == GatePolicy.ProtectMedium ? "PROTECT MEDIUM" : "QUICK TURNAROUND"), session.CycleGatePolicy);
+                if (model.Mission == null)
+                    ModalAction(2, "GATE POLICY   /   " + (model.Data.gatePolicy == GatePolicy.ProtectMedium ? "PROTECT MEDIUM" : "QUICK TURNAROUND"), session.CycleGatePolicy);
                 ModalAction(3, "DEVICE & UPDATES", () => session.ShowUpdates(true));
                 ModalAction(4, "BACK", () => session.ShowControls(false));
                 return;
