@@ -27,8 +27,13 @@ namespace AirportFlow.Editor
             foreach (var prefab in new[] {session.smallAircraft, session.mediumAircraft, session.runway, session.taxiway, session.gate})
                 Check(prefab && prefab.sprite && PrefabUtility.IsPartOfPrefabAsset(prefab), "Generated prefab with sprite");
             foreach (string asset in new[] {"Field", "FieldICN", "FieldKIX", "FieldFUK", "FieldHND", "FieldAMS", "FieldLHR", "Runway", "Aircraft", "AircraftMedium", "AircraftLarge",
-                "AircraftShadow", "RunwayHold", "RunwayAux", "TerminalAnnex", "IconPlay", "IconPause", "IconTaxiway", "Progress00", "Progress16"})
+                "AircraftShadow", "RunwayHold", "RunwayAux", "TerminalAnnex", "IconPlay", "IconPause", "IconTaxiway", "IconInspect", "IconGate", "IconRemove",
+                "IconMenu", "IconFlight", "Progress00", "Progress16"})
                 Check(Resources.Load<Sprite>("AirportFlow/" + asset), "Imported coastal sprite: " + asset);
+            var appIcon = AssetDatabase.LoadAssetAtPath<Texture2D>(AirportFlowSetup.Root + "/Art/AppIcon.png");
+            var launchMark = AssetDatabase.LoadAssetAtPath<Texture2D>(AirportFlowSetup.Root + "/Art/LaunchMark.png");
+            Check(appIcon && appIcon.width == 1024 && appIcon.height == 1024, "1024px app icon source");
+            Check(launchMark && launchMark.width == 512 && launchMark.height == 512, "512px launch artwork");
             Check(Resources.Load<Font>("AirportFlow/Typography/OpenSans-Regular") &&
                 Resources.Load<Font>("AirportFlow/Typography/OpenSans-Bold"), "Bundled typography");
             var atlas = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(AirportFlowSetup.AtlasPath);

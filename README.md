@@ -228,7 +228,7 @@ AIRPORT_FLOW_IOS_OUTPUT="$PWD/Builds/iOS-device" \
 
 ### 앱 아이콘과 시작 화면
 
-- [앱 아이콘 원본](Assets/AirportFlow/Art/AppIcon.png)은 1024×1024 RGB PNG입니다. 비행기 실루엣, 활주로 끝 표시와 중심선을 포함하며 바깥쪽은 iOS에서 마스킹합니다. 프로필 준비 시 빈 iOS 아이콘 슬롯을 채웁니다. 프로젝트에 직접 지정한 슬롯은 유지합니다. Unity **Player → iOS → Icon**과 내보낸 Xcode의 AppIcon 카탈로그에서 기본 아이콘과 1024×1024 원본을 확인하세요. [Apple 앱 아이콘 지침](https://developer.apple.com/design/human-interface-guidelines/app-icons)
+- [앱 아이콘 원본](Assets/AirportFlow/Art/AppIcon.png)은 1024×1024 RGB PNG입니다. 남색 배경, 흰색 항공기, 아스팔트 활주로와 황색 유도로 선을 사용합니다. 바깥쪽은 iOS에서 마스킹합니다. 프로필 준비 시 빈 iOS 아이콘 슬롯을 채웁니다. 프로젝트에 직접 지정한 슬롯은 유지합니다. Unity **Player → iOS → Icon**과 내보낸 Xcode의 AppIcon 카탈로그에서 기본 아이콘과 1024×1024 원본을 확인하세요. [Apple 앱 아이콘 지침](https://developer.apple.com/design/human-interface-guidelines/app-icons)
 - [시작 화면 마크](Assets/AirportFlow/Art/LaunchMark.png)는 512×512 투명 PNG입니다. 프로필 준비 시 iPhone 가로 시작 화면을 **Image and Background (Constant Size)**로 설정합니다. Unity **Player → iOS → Splash Image**에서 배경색과 표시 크기를 조정할 수 있습니다. 가로 양방향 콜드 스타트에서 화면 잘림과 게임 첫 화면 전환을 확인하세요. [Apple 시작 화면 지침](https://developer.apple.com/design/human-interface-guidelines/launching)
 - 두 에셋은 `Checks/make_art.py`로 재생성합니다. 해당 스크립트는 다른 공항 아트도 재생성합니다.
 

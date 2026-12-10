@@ -283,22 +283,37 @@ for segment in range(17):
     if segment:
         draw.arc((8,8,167,167),-90,-90+segment*22.5,fill="white",width=9)
     arc.resize((88,88),Image.Resampling.LANCZOS).save(ROOT/f"Progress{segment:02d}.png")
-icons={
- "Inspect":[[(9,6),(34,26),(23,27),(17,38),(9,6)]],
- "Taxiway":[[(9,35),(9,18),(35,18),(35,8)],[(5,29),(13,29)],[(18,14),(18,22)],[(28,14),(28,22)]],
- "Gate":[[(9,35),(9,9),(35,9),(35,35)],[(6,35),(38,35)],[(22,16),(22,35)]],
- "Remove":[[(11,13),(33,13)],[(15,13),(17,36),(29,36),(31,13)],[(19,8),(25,8)],[(21,19),(22,30)],[(26,19),(25,30)]],
- "Play":[[(16,10),(34,22),(16,34),(16,10)]],
- "Pause":[[(16,11),(16,33)],[(28,11),(28,33)]],
- "Menu":[[(10,13),(34,13)],[(10,22),(34,22)],[(10,31),(34,31)]],
- "Flight":[[(8,24),(36,24)],[(23,7),(23,36)],[(17,33),(29,33)],[(8,24),(23,17),(36,24)]],
+glyph_paths = {
+    "Inspect": [[(10, 7), (31, 22), (22, 23), (18, 34), (10, 7)], [(23, 25), (31, 34)]],
+    "Taxiway": [[(9, 35), (9, 24), (16, 17), (34, 17), (34, 9)],
+                [(14, 28), (21, 21)], [(26, 13), (26, 21)]],
+    "Gate": [[(8, 35), (8, 9), (29, 9), (29, 19)], [(8, 35), (16, 35)],
+             [(14, 14), (22, 14)], [(16, 20), (24, 20), (35, 30), (31, 34), (20, 25), (16, 25), (16, 20)]],
+    "Remove": [[(8, 13), (36, 13)], [(17, 13), (17, 8), (27, 8), (27, 13)],
+               [(12, 13), (15, 35), (29, 35), (32, 13)], [(19, 19), (20, 29)], [(25, 19), (24, 29)]],
+    "Pause": [[(16, 11), (16, 33)], [(28, 11), (28, 33)]],
+    "Menu": [[(10, 13), (34, 13)], [(10, 22), (34, 22)], [(10, 31), (34, 31)]],
 }
-for name, strokes in icons.items():
-    image=Image.new("RGBA",(132,132))
-    ink=ImageDraw.Draw(image)
-    for stroke in strokes:
-        ink.line([(x*3,y*3) for x,y in stroke],fill="white",width=8,joint="curve")
-    image.resize((44,44),Image.Resampling.LANCZOS).save(ROOT/f"Icon{name}.png")
+jet_glyph = [(22, 5), (24, 7), (24, 17), (37, 26), (37, 29), (24, 24), (24, 32),
+             (30, 37), (30, 39), (22, 36), (14, 39), (14, 37), (20, 32),
+             (20, 24), (7, 29), (7, 26), (20, 17), (20, 7)]
+for name in (*glyph_paths, "Play", "Flight"):
+    glyph = Image.new("RGBA", (176, 176))
+    ink = ImageDraw.Draw(glyph)
+    stroke_width = 16 if name == "Pause" else 12
+    for path in glyph_paths.get(name, []):
+        pixels = [(x*4, y*4) for x, y in path]
+        ink.line(pixels, fill="white", width=stroke_width, joint="curve")
+        radius = stroke_width // 2
+        for x, y in (pixels[0], pixels[-1]):
+            ink.ellipse((x-radius, y-radius, x+radius, y+radius), fill="white")
+    if name == "Taxiway":
+        for x, y in ((9,35), (34,9)):
+            ink.ellipse((4*x-9,4*y-9,4*x+9,4*y+9),fill="white")
+    if name in ("Flight", "Play"):
+        polygon = jet_glyph if name == "Flight" else [(15, 9), (35, 22), (15, 35)]
+        ink.polygon([(x*4, y*4) for x, y in polygon], fill="white")
+    glyph.resize((44, 44), Image.Resampling.LANCZOS).save(ROOT/f"Icon{name}.png", optimize=True)
 tile = Image.new("RGBA", (64, 22))
 p = ImageDraw.Draw(tile)
 p.rectangle((0, 0, 63, 21), fill="#8d9294")
@@ -333,40 +348,87 @@ rounded = Image.new("RGBA", (32, 32))
 ImageDraw.Draw(rounded).rounded_rectangle((0,0,31,31),radius=10,fill="white")
 rounded.save(ROOT/"Rounded.png")
 # App Store artwork is full-bleed RGB. iOS supplies the outer icon mask.
-icons = ROOT.parents[1] / "Art"
-icons.mkdir(exist_ok=True)
-runway = Image.new("RGBA", (1024, 1024))
-mark = ImageDraw.Draw(runway)
-mark.rounded_rectangle((329, 85, 695, 947), radius=66, fill="#7d9b83")
-mark.rounded_rectangle((351, 107, 673, 925), radius=53, fill="#485d58", outline="#e5e2c8", width=8)
-for y in (145, 833):
-    for x in range(385, 630, 43):
-        mark.rounded_rectangle((x, y, x+21, y+48), radius=4, fill="#fbf2db")
-for y in range(219, 801, 98):
-    mark.rounded_rectangle((505, y, 519, y+54), radius=4, fill="#e8c76a")
-runway = runway.rotate(-32, resample=Image.Resampling.BICUBIC)
-icon = Image.new("RGB", (1024, 1024), "#dce8d2")
-mark = ImageDraw.Draw(icon)
-for x in range(32, 1024, 64):
-    for y in range(32, 1024, 64):
-        mark.ellipse((x-2, y-2, x+2, y+2), fill="#b6ccae")
-icon.paste(runway, mask=runway.getchannel("A"))
-aircraft = ((512,224),(536,238),(554,278),(555,405),(751,518),(751,563),
-            (555,508),(555,642),(626,691),(626,729),(512,704),(398,729),
-            (398,691),(469,642),(469,508),(273,563),(273,518),(469,405),
-            (470,278),(488,238))
-mark.polygon([(x+14,y+21) for x,y in aircraft], fill="#354740")
-mark.polygon(aircraft, fill="#fff8e9")
-mark.rounded_rectangle((482,287,542,315), radius=12, fill="#789d97")
-icon.save(icons/"AppIcon.png", optimize=True)
+app_art = ROOT.parents[1] / "Art"
+app_art.mkdir(exist_ok=True)
+icon_size = 2048
+icon = Image.new("RGBA", (icon_size, icon_size))
+ink = ImageDraw.Draw(icon)
+for y in range(icon_size):
+    t = y / icon_size
+    ink.line((0, y, icon_size, y), fill=(int(42-19*t), int(60-21*t), int(79-27*t)))
+for y in range(12, 1024, 64):
+    for x in range(12, 1024, 64):
+        ink.ellipse((2*x-2, 2*y-2, 2*x+2, 2*y+2), fill="#40556a")
 
-# Static, transparent launch mark for Unity's native iPhone launch storyboard.
+strip = Image.new("RGBA", icon.size)
+ink = ImageDraw.Draw(strip)
+
+def box(bounds, fill, radius=0, outline=None, width=1):
+    ink.rounded_rectangle(tuple(round(v*2) for v in bounds), radius=radius*2,
+                          fill=fill, outline=outline, width=width*2)
+
+def stroke(points, fill, width):
+    ink.line([(x*2, y*2) for x,y in points], fill=fill, width=width*2, joint="curve")
+
+def silhouette(points, fill):
+    ink.polygon([(x*2, y*2) for x,y in points], fill=fill)
+
+# Diagonal section of a runway and its adjacent paved exit in the runway's own frame.
+box((270, -35, 733, 1060), "#202e3b", 34)
+box((288, -45, 722, 1040), "#5a6a78", 25)
+box((315, -55, 695, 1050), "#394958", 18)
+stroke([(330,0),(330,1024)], "#9aa9b3", 6)
+stroke([(681,0),(681,1024)], "#9aa9b3", 6)
+for y in (127, 867):
+    for x in range(357, 665, 44):
+        box((x, y, x+19, y+42), "#e0e3dc", 3)
+for y in range(226, 792, 83):
+    box((500, y, 511, y+39), "#d6dcd7", 4)
+stroke([(708,773),(766,773),(817,722),(817,517),(888,446)], "#526477", 44)
+stroke([(687,773),(766,773),(817,722),(817,517),(888,446)], "#e5b96a", 13)
+box((874, 432, 901, 459), "#efc979", 13)
+for y in range(264, 736, 64):
+    box((290, y, 297, y+7), "#abbac5", 2)
+    box((711, y, 718, y+7), "#abbac5", 2)
+icon.alpha_composite(strip.rotate(-32, resample=Image.Resampling.BICUBIC))
+
+aircraft = Image.new("RGBA", icon.size)
+ink = ImageDraw.Draw(aircraft)
+# Wings, nacelles, and split canopy remain distinct at iPhone home-screen size.
+silhouette([(467,640),(408,728),(373,731),(452,688),(560,688),(639,731),(604,728),(545,640)], "#c6d1d8")
+silhouette([(494,397),(530,397),(589,454),(754,585),(758,619),(715,612),(557,552),
+            (509,545),(462,552),(309,612),(266,619),(270,585),(435,454)], "#d5dfe4")
+silhouette([(483,435),(461,460),(276,591),(266,619),(309,612),(462,552),(507,542)], "#f6f3e9")
+silhouette([(538,435),(561,461),(748,590),(758,619),(714,612),(556,552),(511,542)], "#eceee8")
+for x in (393, 596):
+    box((x, 455, x+41, 544), "#8f9fac", 17)
+    box((x+4, 450, x+37, 533), "#faf7ed", 15)
+    box((x+11, 457, x+30, 471), "#687e8f", 7)
+silhouette([(512,214),(532,224),(546,250),(553,293),(553,539),(545,613),
+            (530,697),(518,744),(507,744),(495,697),(479,613),(471,539),
+            (471,293),(478,250),(492,224)], "#fffaf0")
+silhouette([(533,253),(545,269),(551,304),(551,535),(544,611),(529,695),
+            (518,744),(514,744),(522,662),(533,584)], "#cad5de")
+box((485, 261, 539, 300), "#233d55", 15)
+stroke([(512,264),(512,297)], "#6c879e", 4)
+stroke([(489,331),(489,402)], "#dbe2e1", 5)
+silhouette([(495,682),(508,653),(521,682),(519,738),(508,750),(502,740)], "#ddac5d")
+
+aircraft = aircraft.rotate(-32, resample=Image.Resampling.BICUBIC)
+shadow = Image.new("RGBA", icon.size, "#142031")
+shadow.putalpha(aircraft.getchannel("A").filter(ImageFilter.GaussianBlur(10)).point(lambda a: a * .48))
+icon.alpha_composite(shadow, (21, 31))
+icon.alpha_composite(aircraft)
+icon = icon.convert("RGB").resize((1024, 1024), Image.Resampling.LANCZOS)
+icon.save(app_art/"AppIcon.png", optimize=True)
+
+# The landscape launch storyboard uses the same symbol on a transparent canvas.
 launch = Image.new("RGBA", (512, 512))
-badge = icon.crop((12,12,1012,1012)).resize((304,304), Image.Resampling.LANCZOS)
-mask = Image.new("L", badge.size)
-ImageDraw.Draw(mask).rounded_rectangle((0,0,303,303), radius=76, fill=255)
-launch.paste(badge, (104,104), mask)
-launch.save(icons/"LaunchMark.png", optimize=True)
+badge = icon.resize((304, 304), Image.Resampling.LANCZOS)
+mask = Image.new("L", (608, 608))
+ImageDraw.Draw(mask).rounded_rectangle((0, 0, 607, 607), radius=152, fill=255)
+launch.paste(badge, (104, 104), mask.resize(badge.size, Image.Resampling.LANCZOS))
+launch.save(app_art/"LaunchMark.png", optimize=True)
 ring = Image.new("RGBA", (88,88))
 ImageDraw.Draw(ring).ellipse((2,2,85,85),outline="white",width=5)
 ring.save(ROOT/"StatusRing.png")
