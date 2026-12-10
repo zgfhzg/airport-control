@@ -19,9 +19,10 @@ namespace AirportFlow
         private readonly AirportSession session;
         public RectTransform Safe { get; }
         public RectTransform Markers { get; }
-        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot;
+        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot, homeCard, homeActions;
         private readonly Button continueGame;
-        private readonly Text savedGame, difficultyButton;
+        private readonly Text currentRun, difficultyButton;
+        private readonly Image newGameGraphic;
         private readonly Image[] airportCards = new Image[WorldAirports.Selectable.Length];
         private readonly Text rating, time, score, budget, pauseLabel, speedLabel, runway, selection, hint, status, best, trafficLoad, points;
         private readonly Image timeIcon;
@@ -233,19 +234,23 @@ namespace AirportFlow
 
             homeRoot = Rect(Safe, "Main menu");
             Panel(homeRoot, new Color32(22, 34, 49, 92), true, 0);
-            var homeCard = Box(homeRoot, "Main menu panel", 42, 0, 600, 750, 0, .5f);
+            homeCard = Box(homeRoot, "Main menu panel", 42, 0, 600, 750, 0, .5f);
             Panel(homeCard, new Color32(25, 38, 54, 245), true, 24);
             Label(HomeRow(homeCard, "Game title", 40, 74), "AIRPORT FLOW", 53, TextAnchor.MiddleLeft, White, true);
             Label(HomeRow(homeCard, "Subtitle", 124, 30), "Keep the airport moving.",
                 21, TextAnchor.MiddleLeft, ColorOf("#bdcfde"));
-            continueGame = MakeButton(HomeRow(homeCard, "Continue", 198, 86), "CONTINUE",
+            continueGame = MakeButton(HomeRow(homeCard, "Resume current run", 198, 86), "RESUME CURRENT RUN",
                 session.ResumeFromHome, false, out _);
-            savedGame = Label(HomeRow(homeCard, "Saved game", 291, 34), "",
+            ((Image)continueGame.targetGraphic).color = ColorOf("#efd498");
+            currentRun = Label(HomeRow(homeCard, "Current run", 291, 34), "",
                 17, TextAnchor.MiddleLeft, ColorOf("#bdcfde"), true);
-            MakeButton(HomeRow(homeCard, "New game", 340, 86), "NEW GAME", session.AskRestart, false, out _);
-            MakeButton(HomeRow(homeCard, "Missions", 440, 86), "MISSIONS", session.OpenMissions, true, out _);
-            MakeButton(HomeRow(homeCard, "Settings", 540, 86), "SETTINGS", () => session.ShowMenu(true), true, out _);
-            MakeButton(HomeRow(homeCard, "Difficulty", 640, 86), "", session.OpenHomeDifficulty, true, out difficultyButton);
+            homeActions = Box(homeCard, "Home actions", 0, 0, 600, 400, 0, 1);
+            homeActions.pivot = new Vector2(0, 1);
+            var newGame = MakeButton(HomeRow(homeActions, "New game", 0, 86), "NEW GAME", session.AskRestart, false, out _);
+            newGameGraphic = (Image)newGame.targetGraphic;
+            MakeButton(HomeRow(homeActions, "Missions", 100, 86), "MISSIONS", session.OpenMissions, true, out _);
+            MakeButton(HomeRow(homeActions, "Settings", 200, 86), "SETTINGS", () => session.ShowMenu(true), true, out _);
+            MakeButton(HomeRow(homeActions, "Difficulty", 300, 86), "", session.OpenHomeDifficulty, true, out difficultyButton);
 
             modalRoot = Rect(Safe, "Session overlay");
             modalFade = modalRoot.gameObject.AddComponent<CanvasGroup>();
@@ -671,11 +676,18 @@ namespace AirportFlow
 
         private void PaintHome(AirportModel model)
         {
-            continueGame.interactable = session.CanContinue;
-            ((Image)continueGame.targetGraphic).color = session.CanContinue ? ColorOf("#efd498") : ColorOf("#889caf");
-            string progress = model.NextStageGoal.HasValue ? "STAGE " + (model.StageIndex + 1) + "/" + AirportModel.StageCount : "ENDLESS";
-            Set(savedGame, session.CanContinue ? WorldAirports.Name(model.Data.site) + "  ·  " + progress + "  ·  " +
-                model.Data.difficulty.ToString().ToUpperInvariant() : "No game in progress");
+            bool canResume = session.CanContinue;
+            continueGame.gameObject.SetActive(canResume);
+            currentRun.transform.parent.gameObject.SetActive(canResume);
+            homeCard.sizeDelta = new Vector2(600, canResume ? 750 : 608);
+            homeActions.anchoredPosition = new Vector2(0, canResume ? -340 : -198);
+            newGameGraphic.color = ColorOf(canResume ? "#e6edf1" : "#efd498");
+            if (canResume)
+            {
+                string progress = model.NextStageGoal.HasValue ? "STAGE " + (model.StageIndex + 1) + "/" + AirportModel.StageCount : "ENDLESS";
+                Set(currentRun, WorldAirports.Name(model.Data.site) + "  ·  " + progress + "  ·  " +
+                    model.Data.difficulty.ToString().ToUpperInvariant());
+            }
             Set(difficultyButton, "DIFFICULTY   /   " + session.PreferredDifficulty.ToString().ToUpperInvariant());
         }
 

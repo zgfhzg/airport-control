@@ -763,7 +763,8 @@ Check(!activity.SetPaused(true), "duplicate interruption callback does not suspe
 Check(!activity.SetFocused(true) && !activity.Active, "must wait for both resume callbacks");
 Check(!activity.SetPaused(false) && activity.Active, "resume does not itself start a new suspension");
 Check(activity.SetPaused(true) && !activity.SetFocused(false), "callback order remains safe");
-Check(activity.AtHome, "background callbacks before tapping Continue leave the startup menu visible");
+Check(activity.AtHome && !activity.HasRun, "the startup menu has no active run to resume");
+activity.MarkRunStarted();
 activity.OpenOperation();
 Check(!activity.AtHome && activity.SetFocused(true) == false && activity.SetPaused(false) == false,
     "only the navigation action switches to operations");
@@ -771,9 +772,13 @@ Check(activity.SetPaused(true) && !activity.AtHome, "switching apps does not res
 Check(!activity.SetPaused(false) && activity.Active && !activity.AtHome,
     "warm resume returns to the same airport");
 var coldLaunch = new AppActivity();
-Check(coldLaunch.Active && coldLaunch.AtHome, "a fresh process starts at the menu regardless of earlier navigation");
+Check(coldLaunch.Active && coldLaunch.AtHome && !coldLaunch.HasRun,
+    "a fresh process cannot resume a run from a previous process");
+coldLaunch.OpenOperation();
+coldLaunch.ShowHome();
+Check(!coldLaunch.HasRun, "a mission does not create an endless run to resume");
 activity.ShowHome();
-Check(activity.AtHome, "return to the menu is an explicit navigation action");
+Check(activity.AtHome && activity.HasRun, "return to the menu offers resume during the same process");
 Console.WriteLine("PASS lifecycle callbacks, cold launch menu, and warm operation resume");
 
 string journalDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "airport-journal-" + Guid.NewGuid());

@@ -35,7 +35,9 @@ namespace AirportFlow
         private bool paused, focused = true;
         public bool Active => !paused && focused;
         public bool AtHome { get; private set; } = true;
+        public bool HasRun { get; private set; }
 
+        public void MarkRunStarted() => HasRun = true;
         public void ShowHome() => AtHome = true;
         public void OpenOperation() => AtHome = false;
 
