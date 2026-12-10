@@ -30,7 +30,7 @@ namespace AirportFlow
         internal int Speed { get; private set; } = 1;
         internal int Best { get; private set; }
         internal bool Menu { get; private set; }
-        internal bool Home { get; private set; } = true;
+        internal bool Home => activity.AtHome;
         internal bool HomeDifficulty { get; private set; }
         internal bool MissionBriefing { get; private set; }
         internal AirportDifficulty PreferredDifficulty { get; private set; }
@@ -106,6 +106,7 @@ namespace AirportFlow
                 return;
             }
             activeSession = this;
+            activity.ShowHome();
             QualitySettings.vSyncCount = 0;
             Prefer30 = PlayerPrefs.GetInt(SaveKey + ".30fps", 0) != 0;
             ApplyFrameBudget();
@@ -791,7 +792,7 @@ namespace AirportFlow
         internal void ResumeFromHome()
         {
             if (!CanContinue) return;
-            Home = false;
+            activity.OpenOperation();
             CanAutoStart = Model.Data.time == 0 && !Model.Data.reward;
             Paused = CanAutoStart;
             Sound?.RequestAudio();
@@ -807,7 +808,8 @@ namespace AirportFlow
                 operationBeforeMission = null;
             }
             else Save(flush: true);
-            Paused = Home = true;
+            Paused = true;
+            activity.ShowHome();
             PauseMenu = false;
             clock.Reset();
             CancelDraft();
@@ -1046,7 +1048,8 @@ namespace AirportFlow
             Selected = SelectedGate = 0;
             SelectedEdge = -1;
             CanAutoStart = Paused = startPaused;
-            Home = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu =
+            activity.OpenOperation();
+            PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu =
                 ConfirmRestart = SitePicker = HomeDifficulty = MissionBriefing = Menu = false;
             PendingFacility = null;
             TrafficStudy = new TrafficComparison();
@@ -1149,7 +1152,6 @@ namespace AirportFlow
             if (Model == null) return;
             Sound?.Suspend();
             Paused = true;
-            CanAutoStart = false;
             clock.Reset();
             CancelGesture();
             CancelDraft();

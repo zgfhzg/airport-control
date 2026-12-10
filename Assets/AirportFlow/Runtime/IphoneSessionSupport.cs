@@ -34,6 +34,10 @@ namespace AirportFlow
     {
         private bool paused, focused = true;
         public bool Active => !paused && focused;
+        public bool AtHome { get; private set; } = true;
+
+        public void ShowHome() => AtHome = true;
+        public void OpenOperation() => AtHome = false;
 
         // Both callbacks can report the same interruption, in either order.
         public bool SetPaused(bool value)

@@ -84,6 +84,7 @@ if [[ ! "$tag" =~ ^ios-[0-9a-f]{12}$ ]]; then
     printf 'Expected an Airport Flow iOS release tag.\n' >&2
     exit 1
 fi
+printf 'Installing Airport Flow release %s.\n' "$tag"
 asset="AirportFlow-iOS-${tag#ios-}-unsigned.ipa"
 gh release download "$tag" --repo "$repo" --dir "$work" --pattern "$asset" --pattern "$asset.sha256"
 read -r expected _ < "$work/$asset.sha256"
@@ -122,4 +123,4 @@ codesign --force --sign "$identity" --entitlements "$work/entitlements.plist" \
     --generate-entitlement-der "$app"
 codesign --verify --deep --strict "$app"
 xcrun devicectl device install app --device "$device" --timeout 60 "$app"
-xcrun devicectl device process launch --device "$device" --timeout 15 "$bundle"
+xcrun devicectl device process launch --device "$device" --timeout 15 --terminate-existing "$bundle"

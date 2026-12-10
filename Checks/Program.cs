@@ -763,7 +763,18 @@ Check(!activity.SetPaused(true), "duplicate interruption callback does not suspe
 Check(!activity.SetFocused(true) && !activity.Active, "must wait for both resume callbacks");
 Check(!activity.SetPaused(false) && activity.Active, "resume does not itself start a new suspension");
 Check(activity.SetPaused(true) && !activity.SetFocused(false), "callback order remains safe");
-Console.WriteLine("PASS lifecycle callback ordering and interruption deduplication");
+Check(activity.AtHome, "background callbacks before tapping Continue leave the startup menu visible");
+activity.OpenOperation();
+Check(!activity.AtHome && activity.SetFocused(true) == false && activity.SetPaused(false) == false,
+    "only the navigation action switches to operations");
+Check(activity.SetPaused(true) && !activity.AtHome, "switching apps does not reset the visible screen");
+Check(!activity.SetPaused(false) && activity.Active && !activity.AtHome,
+    "warm resume returns to the same airport");
+var coldLaunch = new AppActivity();
+Check(coldLaunch.Active && coldLaunch.AtHome, "a fresh process starts at the menu regardless of earlier navigation");
+activity.ShowHome();
+Check(activity.AtHome, "return to the menu is an explicit navigation action");
+Console.WriteLine("PASS lifecycle callbacks, cold launch menu, and warm operation resume");
 
 string journalDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "airport-journal-" + Guid.NewGuid());
 try
