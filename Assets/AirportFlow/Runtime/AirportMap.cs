@@ -32,6 +32,7 @@ namespace AirportFlow
         private AirportModel previous;
         private int revision = -1, gridRevision = -1;
         private SpriteRenderer auxiliaryStrip, terminalB, terminalC;
+        private readonly SpriteRenderer sceneryRenderer;
         private Text terminalBLabel, terminalCLabel;
         private static readonly Vector3 WestTerminal = new Vector3(1.69f, 5.35f);
         private static readonly Vector3 EastTerminal = new Vector3(18.3f, 2.65f);
@@ -54,7 +55,12 @@ namespace AirportFlow
             this.session = session;
             world = root;
             markers = markerRoot;
-            if (scenery && !world.Find("Field")) AddSprite(world, "Field", Asset("Field"), new Vector3(12, 7), -10);
+            if (scenery)
+            {
+                var existing = world.Find("Field");
+                sceneryRenderer = existing ? existing.GetComponent<SpriteRenderer>() :
+                    AddSprite(world, "Field", Asset("Field"), new Vector3(12, 7), -10);
+            }
             if (scenery && !world.Find("Runway 09-27"))
             {
                 var runway = session.runway ? Object.Instantiate(session.runway, world) : AddSprite(world, "Runway", Asset("Runway"), Vector3.zero, 1);
@@ -526,7 +532,10 @@ namespace AirportFlow
                 foreach (int id in aircraft.Keys) removed.Add(id);
                 foreach (int id in removed) Release(id);
                 previous = model;
+                if (sceneryRenderer)
+                    sceneryRenderer.sprite = Resources.Load<Sprite>("AirportFlow/" + WorldAirports.Field(model.Data.site)) ?? Asset("Field");
                 revision = -1;
+                gridRevision = -1;
                 hasLayout = false;
                 seenFacilities.Clear();
                 constructionStarts.Clear();

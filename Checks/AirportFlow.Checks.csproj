@@ -13,6 +13,7 @@
     <Compile Include="../Assets/AirportFlow/Runtime/AirportTraffic.cs" Link="AirportTraffic.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportAudioPolicy.cs" Link="AirportAudioPolicy.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportPerformance.cs" Link="AirportPerformance.cs" />
+    <Compile Include="../Assets/AirportFlow/Runtime/AirportProfiles.cs" Link="AirportProfiles.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportFacilities.cs" Link="AirportFacilities.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportLiveContent.cs" Link="AirportLiveContent.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportContent.cs" Link="AirportContent.cs" />

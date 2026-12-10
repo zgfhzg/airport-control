@@ -19,7 +19,8 @@ namespace AirportFlow
         private readonly AirportSession session;
         public RectTransform Safe { get; }
         public RectTransform Markers { get; }
-        private readonly RectTransform top, footer, modalRoot, modalCard;
+        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices;
+        private readonly Image[] airportCards = new Image[WorldAirports.Selectable.Length];
         private readonly Text rating, time, score, budget, pauseLabel, speedLabel, runway, selection, hint, status, best, trafficLoad, points;
         private readonly Image timeIcon;
         private readonly Button focusButton, facilityButton;
@@ -218,6 +219,23 @@ namespace AirportFlow
                 box.pivot = new Vector2(0, 1);
                 modalButtons[i] = MakeButton(box, "", () => modalActions[index]?.Invoke(), i == 0, out modalLabels[i]);
             }
+            mapChoices = Rect(modalCard, "Airport selection");
+            for (int i = 0; i < WorldAirports.Selectable.Length; i++)
+            {
+                var site = WorldAirports.Selectable[i];
+                var profile = WorldAirports.Profile(site);
+                int column = i % 2, row = i / 2;
+                var box = Box(mapChoices, profile.Name, 24 + column * 291, -119 - row * 117, 281, 106, 0, 1);
+                box.pivot = new Vector2(0, 1);
+                var button = MakeButton(box, "", () => session.SelectAirport(site), false, out _);
+                airportCards[i] = (Image)button.targetGraphic;
+                Label(Box(box, "Airport code", 14, 17, 245, 22, 0, .5f), profile.Code, 15, TextAnchor.MiddleLeft, InkSoft, true);
+                Label(Box(box, "Airport name", 14, -12, 245, 31, 0, .5f), profile.Name, 22, TextAnchor.MiddleLeft, Ink, true);
+            }
+            var cancelMap = Box(mapChoices, "Cancel airport selection", 24, -474, 572, 91, 0, 1);
+            cancelMap.pivot = new Vector2(0, 1);
+            MakeButton(cancelMap, "BACK", () => session.ShowMenu(true), false, out _);
+            mapChoices.gameObject.SetActive(false);
             modalRoot.gameObject.SetActive(false);
         }
 
@@ -610,8 +628,9 @@ namespace AirportFlow
         private void PaintStage(AirportModel model)
         {
             var next = model.NextStageGoal;
+            string location = WorldAirports.Profile(model.Data.site).Code ?? model.Growth.ToString().ToUpperInvariant();
             Set(stageTitle, next.HasValue ? "STAGE " + (model.StageIndex + 1) + "/" + AirportModel.StageCount +
-                "   ·   " + model.Growth.ToString().ToUpperInvariant() : "ENDLESS   ·   HUB");
+                "   ·   " + location : "ENDLESS   ·   " + location);
             float progress = 1f;
             if (!next.HasValue)
                 Set(stageProgress, "ENDLESS OPERATIONS");
@@ -802,6 +821,7 @@ namespace AirportFlow
         private void PaintModal(AirportModel model)
         {
             modalRoot.gameObject.SetActive(session.Modal);
+            mapChoices.gameObject.SetActive(session.Modal && session.SitePicker);
             if (session.Modal && !modalWasOpen && Application.isPlaying) modalFade.alpha = 0;
             modalWasOpen = session.Modal;
             if (!session.Modal) return;
@@ -813,16 +833,37 @@ namespace AirportFlow
                 Set(modalBody, session.Welcome ? "Keep the airport moving." :
                     "Review the airfield or resume when you’re ready.");
                 ModalAction(0, session.Welcome ? "ENTER THE AIRFIELD" : "RESUME", session.LeaveIntro);
-                ModalAction(1, session.Welcome ? "CONTROL ROOM" : "PLAN WHILE PAUSED", session.SecondaryIntro);
+                ModalAction(1, session.Welcome ? session.CanAutoStart ? "CHOOSE AIRPORT" : "CONTROL ROOM" :
+                    "PLAN WHILE PAUSED", session.SecondaryIntro);
                 return;
             }
             modalHeading.fontSize = 35;
             modalCard.sizeDelta = new Vector2(620, model.Ended || model.Data.reward || session.ConfirmRestart || session.TrafficMenu ? 630 : 741);
+            if (session.SitePicker)
+            {
+                modalCard.sizeDelta = new Vector2(620, 590);
+                Set(modalHeading, "Choose an airport");
+                Set(modalBody, "");
+                for (int i = 0; i < WorldAirports.Selectable.Length; i++)
+                    airportCards[i].color = WorldAirports.Selectable[i] == session.NextSite ? ColorOf("#efd498") : ColorOf("#e6edf1");
+                return;
+            }
+            if (session.ConfirmRestart)
+            {
+                var airport = WorldAirports.Profile(session.NextSite);
+                Set(modalHeading, airport.Name);
+                Set(modalBody, session.SiteHint + "\nStarting replaces the saved airport.");
+                ModalAction(0, "START   " + airport.Code, session.Restart);
+                ModalAction(1, "CHANGE AIRPORT", session.ReopenAirportPicker);
+                ModalAction(2, "CANCEL", () => session.ShowMenu(true));
+                return;
+            }
             if (model.Ended)
             {
                 Set(modalHeading, "Operations closed");
                 Set(modalBody, model.EndReason + "\n" + model.Data.flightsHandled + " handled  /  " + model.Data.passengers + " passengers  /  " + model.Data.score + " points");
                 ModalAction(0, "PLAY AGAIN", session.Restart);
+                ModalAction(1, "CHOOSE AIRPORT", session.AskRestart);
                 return;
             }
             if (model.Data.reward)
@@ -835,15 +876,6 @@ namespace AirportFlow
                     var option = options[i];
                     ModalAction(i, RewardLabel(option), () => session.Claim(option));
                 }
-                return;
-            }
-            if (session.ConfirmRestart)
-            {
-                Set(modalHeading, "Start a new airfield?");
-                Set(modalBody, session.SiteHint + "\nStarting replaces the saved airport.");
-                ModalAction(0, "START  " + session.NextSite.ToString().ToUpperInvariant(), session.Restart);
-                ModalAction(1, "CHANGE AIRPORT   /   " + session.NextSite.ToString().ToUpperInvariant(), session.CycleSite);
-                ModalAction(2, "CANCEL", () => session.ShowMenu(true));
                 return;
             }
             if (session.AudioMenu && session.Sound)
@@ -906,9 +938,9 @@ namespace AirportFlow
                 if (goal.Gates > 0)
                     objective += " · rating " + goal.Rating + "% · " + goal.Gates + " connected gates";
                 string unlock = goal.Number > AirportModel.StageCount ? "ENDLESS" : "STAGE " + goal.Number;
-                Set(modalBody, model.Data.site + "  /  NEXT: " + unlock + "\n" + objective);
+                Set(modalBody, WorldAirports.Name(model.Data.site) + "  /  NEXT: " + unlock + "\n" + objective);
             }
-            else Set(modalBody, model.Data.site + "  /  HUB\n" + model.SiteDescription);
+            else Set(modalBody, WorldAirports.Name(model.Data.site) + "  /  HUB\n" + model.SiteDescription);
             ModalAction(0, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
             ModalAction(1, "CONTROL POLICIES", () => session.ShowControls(true));
             ModalAction(2, "SOUND & HAPTICS", () => session.ShowAudio(true));

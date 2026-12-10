@@ -2,7 +2,11 @@ using System;
 
 namespace AirportFlow
 {
-    public enum AirportSite { Flat, Island, Mountain, City, Snow, Desert }
+    public enum AirportSite
+    {
+        Flat = 0, Island = 1, Mountain = 2, City = 3, Snow = 4, Desert = 5,
+        Incheon = 6, Kansai = 7, Fukuoka = 8, Haneda = 9, Schiphol = 10, Heathrow = 11
+    }
     public enum AirportStage { Local, Regional, International, Hub }
     public enum AirportEvent { None, Rain, Fog, Inspection, PriorityArrival, DemandSurge, ServiceDelay }
 
@@ -33,7 +37,7 @@ namespace AirportFlow
             AirportSite.City => "A shallow apron puts extra pressure on junctions.",
             AirportSite.Snow => "Longer weather windows. Protect runway throughput.",
             AirportSite.Desert => "South stands add taxi distance. Plan early clearances.",
-            _ => "Open ground for parallel taxiways and spare stands."
+            _ => WorldAirports.Profile(site).Hint ?? "Open ground for parallel taxiways and spare stands."
         };
 
         internal static bool SiteAllows(AirportSite site, int x, int y)
@@ -45,7 +49,7 @@ namespace AirportFlow
                 case AirportSite.City: return x >= 5 && x <= 20 && y >= 5 && (y < 9 || x == 5 || x == 20);
                 case AirportSite.Snow: return y >= 4 || (x >= 8 && x <= 17);
                 case AirportSite.Desert: return x >= 4 && x <= 21;
-                default: return true;
+                default: return WorldAirports.Allows(site, x, y);
             }
         }
     }

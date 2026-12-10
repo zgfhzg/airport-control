@@ -126,20 +126,38 @@ namespace AirportFlow
         private static AirportData NewAirport(int seed, AirportSite site)
         {
             var data = new AirportData { random = seed, site = site };
-            for (int x = 5; x < 20; x++) data.taxiways.Add(new Taxiway { a = Node(x, 7), b = Node(x + 1, 7) });
-            AddSpur(data, 5, 7, 10);
-            AddSpur(data, 20, 7, 10);
+            var profile = WorldAirports.Profile(site);
+            bool namedAirport = profile.Code != null;
+            int spine = namedAirport ? profile.Spine : 7;
             int standRow = site == AirportSite.Desert ? 4 : 5;
-            AddSpur(data, 9, standRow, 7);
-            AddSpur(data, 15, standRow, 7);
-            data.gates.Add(new Gate { id = 1, node = Node(9, standRow) });
-            data.gates.Add(new Gate { id = 2, node = Node(15, standRow), medium = true });
+            int westX = namedAirport ? profile.WestX : 9, westY = namedAirport ? profile.WestY : standRow;
+            int eastX = namedAirport ? profile.EastX : 15, eastY = namedAirport ? profile.EastY : standRow;
+            AddTaxiSpine(data, spine, 5, 20);
+            AddSpur(data, 5, spine, 10);
+            AddSpur(data, 20, spine, 10);
+            if (spine > 7) AddSpur(data, X(AuxEntry), 7, spine);
+            AddSpur(data, westX, westY, spine);
+            AddSpur(data, eastX, eastY, spine);
+            if (profile.BypassRow != 0)
+            {
+                AddTaxiSpine(data, profile.BypassRow, profile.BypassStart, profile.BypassEnd);
+                AddSpur(data, profile.BypassStart, spine, profile.BypassRow);
+                AddSpur(data, profile.BypassEnd, spine, profile.BypassRow);
+            }
+            data.gates.Add(new Gate { id = 1, node = Node(westX, westY) });
+            data.gates.Add(new Gate { id = 2, node = Node(eastX, eastY), medium = true });
             return data;
+        }
+
+        private static void AddTaxiSpine(AirportData data, int y, int from, int to)
+        {
+            for (int x = from; x < to; x++) data.taxiways.Add(new Taxiway { a = Node(x, y), b = Node(x + 1, y) });
         }
 
         private static void AddSpur(AirportData data, int x, int from, int to)
         {
-            for (int y = from; y < to; y++) data.taxiways.Add(new Taxiway { a = Node(x, y), b = Node(x, y + 1) });
+            for (int y = Math.Min(from, to); y < Math.Max(from, to); y++)
+                data.taxiways.Add(new Taxiway { a = Node(x, y), b = Node(x, y + 1) });
         }
 
         private void IndexLayout()

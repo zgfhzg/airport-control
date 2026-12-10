@@ -44,6 +44,7 @@ namespace AirportFlow
         internal AirportSoundscape Sound { get; private set; }
         internal TrafficComparison TrafficStudy { get; private set; } = new TrafficComparison();
         internal bool ConfirmRestart { get; private set; }
+        internal bool SitePicker { get; private set; }
         internal bool MediumGate { get; private set; }
         internal bool LargeGate { get; private set; }
         internal AirportSite NextSite { get; private set; }
@@ -145,14 +146,14 @@ namespace AirportFlow
             previewCanvas.transform.SetParent(editorPreview.transform, false);
             SetupCanvas(previewCanvas);
             var operations = new AirportHud(previewCanvas, this);
-            Model = new AirportModel(42);
+            Model = new AirportModel(42, AirportSite.Incheon);
             operations.Refresh();
             new AirportMap(this, previewField, operations.Markers, false).Refresh();
             Model = null;
         }
 #endif
 
-        private static AirportModel NewModel(AirportSite site = AirportSite.Flat) => new AirportModel(unchecked((int)DateTime.UtcNow.Ticks), site);
+        private static AirportModel NewModel(AirportSite site = AirportSite.Incheon) => new AirportModel(unchecked((int)DateTime.UtcNow.Ticks), site);
 
         private void Start()
         {
@@ -722,8 +723,10 @@ namespace AirportFlow
         internal void SecondaryIntro()
         {
             bool showControls = Welcome;
+            bool chooseAirport = Welcome && CanAutoStart;
             Welcome = PauseMenu = false;
-            if (showControls) ShowMenu(true);
+            if (chooseAirport) AskRestart();
+            else if (showControls) ShowMenu(true);
             else hud.Refresh();
         }
 
@@ -787,7 +790,7 @@ namespace AirportFlow
         {
             if (visible) CancelDraft();
             Menu = visible;
-            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = false;
+            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = false;
             PendingFacility = null;
             CancelGesture();
             if (visible) Save();
@@ -874,11 +877,27 @@ namespace AirportFlow
             if (change == TrafficMoodChange.Clear) hud.Highlight("TRAFFIC FLOW RESTORED");
         }
 
-        internal void AskRestart() { NextSite = Model.Data.site; ConfirmRestart = true; hud.Refresh(); }
-
-        internal void CycleSite()
+        internal void AskRestart()
         {
-            NextSite = (AirportSite)(((int)NextSite + 1) % ((int)AirportSite.Desert + 1));
+            ShowMenu(true);
+            NextSite = WorldAirports.Profile(Model.Data.site).Code == null ? AirportSite.Incheon : Model.Data.site;
+            SitePicker = true;
+            hud.Refresh();
+        }
+
+        internal void SelectAirport(AirportSite site)
+        {
+            if (!SitePicker || WorldAirports.Profile(site).Code == null) return;
+            NextSite = site;
+            SitePicker = false;
+            ConfirmRestart = true;
+            hud.Refresh();
+        }
+
+        internal void ReopenAirportPicker()
+        {
+            ConfirmRestart = false;
+            SitePicker = true;
             hud.Refresh();
         }
 
@@ -896,7 +915,7 @@ namespace AirportFlow
             Selected = SelectedGate = 0;
             SelectedEdge = -1;
             CanAutoStart = Paused = true;
-            Welcome = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = Menu = false;
+            Welcome = PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = Menu = false;
             PendingFacility = null;
             TrafficStudy = new TrafficComparison();
             LargeGate = MediumGate = false;

@@ -112,7 +112,7 @@ namespace AirportFlow.Editor
                     importer.wrapMode = TextureWrapMode.Clamp;
                 }
                 var device = importer.GetPlatformTextureSettings("iPhone");
-                var format = Path.GetFileNameWithoutExtension(path) == "Field"
+                var format = Path.GetFileNameWithoutExtension(path).StartsWith("Field", StringComparison.Ordinal)
                     ? TextureImporterFormat.ASTC_6x6 : TextureImporterFormat.ASTC_4x4;
                 bool deviceChanged = !device.overridden || device.maxTextureSize != 2048 || device.format != format;
                 if (deviceChanged)
@@ -136,7 +136,7 @@ namespace AirportFlow.Editor
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 string name = Path.GetFileNameWithoutExtension(path);
-                if (name == "Field" || name == "Rounded" || name.StartsWith("Icon", StringComparison.Ordinal)) continue;
+                if (name.StartsWith("Field", StringComparison.Ordinal) || name == "Rounded" || name.StartsWith("Icon", StringComparison.Ordinal)) continue;
                 var sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
                 if (sprite && !world.Contains(sprite)) world.Add(sprite);
             }
@@ -270,12 +270,12 @@ namespace AirportFlow.Editor
                 var scenery = new GameObject("Field", typeof(SpriteRenderer)).GetComponent<SpriteRenderer>();
                 scenery.transform.SetParent(field, false);
                 scenery.transform.localPosition = new Vector3(12, 7);
-                scenery.sprite = LoadSprite("Field");
+                scenery.sprite = LoadSprite("FieldICN");
                 scenery.sharedMaterial = unlit;
                 scenery.sortingOrder = -10;
             }
             else if (fieldObject.TryGetComponent<SpriteRenderer>(out var existingScenery) && !existingScenery.sprite)
-                existingScenery.sprite = LoadSprite("Field");
+                existingScenery.sprite = LoadSprite("FieldICN");
 
             if (!field.Find("Runway 09-27"))
             {

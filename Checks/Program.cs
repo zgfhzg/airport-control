@@ -825,7 +825,7 @@ foreach (AirportSite site in Enum.GetValues(typeof(AirportSite)))
     Check(costToRunway > 0 && upgraded.BuildTaxiway(plan, costToRunway) && upgraded.AuxiliaryRunwayLinked &&
         IsValidSave(upgraded.Data), "each site can link and restore its later departure runway: " + site);
 }
-Console.WriteLine("PASS late runway access on all six sites");
+Console.WriteLine("PASS late runway access on named and legacy airfields");
 
 foreach (AirportSite site in Enum.GetValues(typeof(AirportSite)))
 {
@@ -843,7 +843,32 @@ Check(flat.Plan(Node(6,7),Node(6,5),plan) > 0 && island.Plan(Node(6,7),Node(6,5)
     "shoreline changes apron expansion");
 Check(!mountain.BuildableTerrain(Node(13,4)) && !city.BuildableTerrain(Node(12,4)) &&
     desert.FindGate(1).node != flat.FindGate(1).node, "ridge, town boundaries and desert taxi distances differ");
-Console.WriteLine("PASS all six site variants start safely and terrain alters construction");
+Console.WriteLine("PASS twelve site variants start safely and terrain alters construction");
+
+Check(WorldAirports.Selectable.Length == 6, "six named airports are directly selectable");
+var namedStarts = new HashSet<string>();
+foreach (var site in WorldAirports.Selectable)
+{
+    var profile = WorldAirports.Profile(site);
+    var airport = new AirportModel(44, site);
+    string signature = string.Join(",", airport.Data.gates.Select(gate => gate.node)) + ":" +
+        string.Join(",", airport.Data.taxiways.Select(edge => edge.Key).OrderBy(key => key));
+    Check(namedStarts.Add(signature) && WorldAirports.Field(site) == "Field" + profile.Code,
+        "each world airport has its own initial layout and field art");
+    Advance(airport, 120, () => Dispatch(airport));
+    var restoredWorldAirport = new AirportModel(JsonSerializer.Deserialize<AirportData>(
+        JsonSerializer.Serialize(airport.Data, contentOptions), contentOptions));
+    Check(IsValidSave(restoredWorldAirport.Data) && restoredWorldAirport.Data.site == site &&
+        restoredWorldAirport.Data.flightsHandled == airport.Data.flightsHandled, "named airport restores its original layout and progress");
+}
+Check((int)AirportSite.City == 3 && (int)AirportSite.Desert == 5 &&
+    WorldAirports.Field(AirportSite.City) == "Field", "legacy map IDs and art remain compatible");
+Check(new AirportModel(44, AirportSite.Incheon).BuildableTerrain(Node(6, 5)) &&
+    !new AirportModel(44, AirportSite.Kansai).BuildableTerrain(Node(6, 5)) &&
+    !new AirportModel(44, AirportSite.Schiphol).BuildableTerrain(Node(13, 4)) &&
+    !new AirportModel(44, AirportSite.Heathrow).BuildableTerrain(Node(11, 5)),
+    "airport-specific boundaries constrain construction in different places");
+Console.WriteLine("PASS six distinct world layouts, named save restoration, and legacy identifiers");
 
 var heavyAirport = new AirportModel(72);
 heavyAirport.Data.nextSpawn = 1000;

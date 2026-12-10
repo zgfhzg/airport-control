@@ -26,7 +26,7 @@ namespace AirportFlow.Editor
             Check(input && input.GetComponent<InputSystemUIInputModule>(), "Input System event module");
             foreach (var prefab in new[] {session.smallAircraft, session.mediumAircraft, session.runway, session.taxiway, session.gate})
                 Check(prefab && prefab.sprite && PrefabUtility.IsPartOfPrefabAsset(prefab), "Generated prefab with sprite");
-            foreach (string asset in new[] {"Field", "Runway", "Aircraft", "AircraftMedium", "AircraftLarge",
+            foreach (string asset in new[] {"Field", "FieldICN", "FieldKIX", "FieldFUK", "FieldHND", "FieldAMS", "FieldLHR", "Runway", "Aircraft", "AircraftMedium", "AircraftLarge",
                 "AircraftShadow", "RunwayHold", "RunwayAux", "TerminalAnnex", "IconPlay", "IconPause", "IconTaxiway", "Progress00", "Progress16"})
                 Check(Resources.Load<Sprite>("AirportFlow/" + asset), "Imported coastal sprite: " + asset);
             Check(Resources.Load<Font>("AirportFlow/Typography/OpenSans-Regular") &&
