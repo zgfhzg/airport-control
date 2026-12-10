@@ -592,8 +592,9 @@ namespace AirportFlow
 
         private void PaintStage(AirportModel model)
         {
-            Set(stageTitle, "STAGE " + ((int)model.Growth + 1) + "   ·   " + model.Growth.ToString().ToUpperInvariant());
             var next = model.NextStageGoal;
+            Set(stageTitle, next.HasValue ? "STAGE " + (model.StageIndex + 1) + "/" + AirportModel.StageCount +
+                "   ·   " + model.Growth.ToString().ToUpperInvariant() : "ENDLESS   ·   HUB");
             float progress = 1f;
             if (!next.HasValue)
                 Set(stageProgress, "ENDLESS OPERATIONS");
@@ -609,15 +610,16 @@ namespace AirportFlow
                 {
                     int missing = goal.Gates - model.ConnectedStageGates();
                     Set(stageProgress, missing > 0 ? "CONNECT " + missing + (missing == 1 ? " MORE GATE" : " MORE GATES") :
-                        "READY FOR " + goal.Next.ToString().ToUpperInvariant());
+                        "READY FOR STAGE " + goal.Number);
                 }
             }
             if (!Mathf.Approximately(stageFill.anchorMax.x, progress))
                 stageFill.anchorMax = new Vector2(progress, 1);
         }
 
-        public void ShowStageClear(AirportStage unlocked) =>
-            Highlight("STAGE " + (int)unlocked + " CLEAR  ·  " + unlocked.ToString().ToUpperInvariant());
+        public void ShowStageClear(int cleared, int current) =>
+            Highlight("STAGE " + cleared + " CLEAR  ·  " +
+                (current == AirportModel.StageCount ? "ENDLESS" : "STAGE " + (current + 1)));
 
         public void ShowCompletion(int earned)
         {
@@ -827,10 +829,16 @@ namespace AirportFlow
             }
             Set(modalHeading, "AIRPORT FLOW");
             var next = model.NextStageGoal;
-            Set(modalBody, next.HasValue
-                ? model.Data.site + "  /  NEXT: " + next.Value.Next +
-                    "\nComplete " + next.Value.Required + " stage flights · rating " + next.Value.Rating + "% · " + next.Value.Gates + " connected gates"
-                : model.Data.site + "  /  HUB\n" + model.SiteDescription);
+            if (next.HasValue)
+            {
+                var goal = next.Value;
+                string objective = "Complete " + goal.Required + " stage flights";
+                if (goal.Gates > 0)
+                    objective += " · rating " + goal.Rating + "% · " + goal.Gates + " connected gates";
+                string unlock = goal.Number > AirportModel.StageCount ? "ENDLESS" : "STAGE " + goal.Number;
+                Set(modalBody, model.Data.site + "  /  NEXT: " + unlock + "\n" + objective);
+            }
+            else Set(modalBody, model.Data.site + "  /  HUB\n" + model.SiteDescription);
             ModalAction(0, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
             ModalAction(1, "CONTROL POLICIES", () => session.ShowControls(true));
             ModalAction(2, "SOUND & HAPTICS", () => session.ShowAudio(true));

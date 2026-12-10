@@ -229,10 +229,11 @@ namespace AirportFlow
                 {
                     int completed = Model.Data.flightsHandled;
                     int score = Model.Data.score;
-                    AirportStage stage = Model.Growth;
+                    int stage = Model.StageIndex;
                     using (simulationMarker.Auto()) Model.Tick();
                     bool completedFlight = Model.Data.flightsHandled != completed;
-                    bool clearedStage = Model.Growth != stage;
+                    int currentStage = Model.StageIndex;
+                    bool clearedStage = currentStage > stage;
                     if (completedFlight) hud.ShowCompletion(Model.Data.score - score);
                     if (completedFlight || clearedStage) Save();
                     if (TrafficStudy.Measuring) TrafficStudy.Observe(Model.ReadTraffic());
@@ -243,7 +244,7 @@ namespace AirportFlow
                         Sound.Queue(AirportCue.Record);
                         hud.Highlight("NEW BEST  ·  " + Model.Data.score);
                     }
-                    if (clearedStage) hud.ShowStageClear(Model.Growth);
+                    if (clearedStage) hud.ShowStageClear(stage + 1, currentStage);
                     Best = Mathf.Max(Best, Model.Data.score);
                     if (Model.Ended || Model.Data.reward)
                     {

@@ -10,9 +10,21 @@ namespace AirportFlow
     {
         internal const float WarningSeconds = 28f;
         internal const float RainSeparation = .6f, FogSeparation = 1f, ServiceDelayFactor = 1.25f, InspectionSeconds = 5f;
-        internal static readonly int[] FlightTargets = { 0, 3, 13, 27 };
-        internal static readonly int[] GateTargets = { 2, 2, 3, 4 };
-        internal static readonly float[] RatingTargets = { 0, 72, 76, 79 };
+        // Each entry describes when that stage opens. The last entry continues as endless operations.
+        internal static readonly (AirportStage Tier, int Flights, float Rating, int Gates, float Demand)[] Stages =
+        {
+            (AirportStage.Local,          0,  0, 0, 0f),
+            (AirportStage.Regional,       3, 72, 2, 0f),
+            (AirportStage.Regional,       7,  0, 0, .5f),
+            (AirportStage.International, 13, 76, 3, 0f),
+            (AirportStage.International, 18,  0, 0, .11f),
+            (AirportStage.International, 23,  0, 0, .22f),
+            (AirportStage.Hub,           27, 79, 4, .30f),
+            (AirportStage.Hub,           34,  0, 0, .48f),
+            (AirportStage.Hub,           42,  0, 0, .65f),
+            (AirportStage.Hub,           51,  0, 0, .82f),
+            (AirportStage.Hub,           61,  0, 0, 1f)
+        };
 
         internal static string SiteHint(AirportSite site) => site switch
         {
@@ -50,16 +62,48 @@ namespace AirportFlow
 
         private bool SiteConnection(int node) => BuildableTerrain(node) || node == Entry || node == Exit;
 
-        internal (AirportStage Next, int Completed, int Required, float Rating, int Gates)? NextStageGoal
+        internal static int StageCount => AirportContent.Stages.Length - 1;
+        internal int StageIndex
         {
             get
             {
-                int current = (int)Growth;
-                int next = current + 1;
-                if (next >= AirportContent.FlightTargets.Length) return null;
-                int start = AirportContent.FlightTargets[current];
-                return ((AirportStage)next, Math.Max(0, Data.flightsHandled - start),
-                    AirportContent.FlightTargets[next] - start, AirportContent.RatingTargets[next], AirportContent.GateTargets[next]);
+                for (int i = StageCount; i > 0; i--)
+                {
+                    var stage = AirportContent.Stages[i];
+                    if (stage.Tier == Growth &&
+                        (AirportContent.Stages[i - 1].Tier != Growth || Data.flightsHandled >= stage.Flights))
+                        return i;
+                }
+                return 0;
+            }
+        }
+
+        internal (int Number, AirportStage Tier, int Completed, int Required, float Rating, int Gates)? NextStageGoal
+        {
+            get
+            {
+                int current = StageIndex;
+                if (current == StageCount) return null;
+                int start = AirportContent.Stages[current].Flights;
+                var next = AirportContent.Stages[current + 1];
+                return (current + 2, next.Tier, Math.Max(0, Data.flightsHandled - start),
+                    next.Flights - start, next.Rating, next.Gates);
+            }
+        }
+
+        internal float StageFlightInterval
+        {
+            get
+            {
+                int tier = (int)Growth;
+                float interval = LiveContent.flightIntervals[tier];
+                float demand = AirportContent.Stages[StageIndex].Demand;
+                if (Growth == AirportStage.Hub)
+                {
+                    float international = LiveContent.flightIntervals[(int)AirportStage.International];
+                    return international + (interval - international) * demand;
+                }
+                return interval + (LiveContent.flightIntervals[tier + 1] - interval) * demand;
             }
         }
 
@@ -75,10 +119,10 @@ namespace AirportFlow
             var next = NextStageGoal;
             if (!next.HasValue) return;
             var goal = next.Value;
-            if (goal.Completed < goal.Required || Data.rating < goal.Rating || Data.gates.Count < goal.Gates ||
+            if (goal.Tier == Growth || goal.Completed < goal.Required || Data.rating < goal.Rating || Data.gates.Count < goal.Gates ||
                 ConnectedStageGates() < goal.Gates) return;
 
-            Data.stage = goal.Next;
+            Data.stage = goal.Tier;
             Emit("Airport graduated to " + Data.stage + ".");
             Cue?.Invoke(AirportCue.Expansion);
         }

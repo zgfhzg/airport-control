@@ -166,6 +166,7 @@ Advance(model, 490);
 Check(model.Ended && model.Data.diversions > 0 && model.Data.score >= 0, "neglect leads to operational failure");
 Console.WriteLine("PASS rewards and game over");
 
+bool reachedEndless = false;
 foreach (int seed in new[] {42, 123, 500})
 {
     model = new AirportModel(seed);
@@ -185,8 +186,10 @@ foreach (int seed in new[] {42, 123, 500})
         if (i % 20 == 0) Check(IsValidSave(model.Data), "long run invariants");
     }
     Check(model.Data.time >= 600 && model.Data.flightsHandled >= 28 && model.Data.gates.Count == 6, "unfair initial difficulty curve");
+    reachedEndless |= model.StageIndex == AirportModel.StageCount;
     Console.WriteLine($"PASS paced expansion, seed {seed}: {model.Data.time/60:0.0} min, {model.Data.flightsHandled} flights");
 }
+Check(reachedEndless, "a full run with paced gate expansion can clear stage ten");
 
 model = new AirportModel(67);
 model.Data.nextSpawn = 1000;
@@ -681,48 +684,70 @@ Console.WriteLine("PASS read-only gate preview and single confirmed construction
 model = new AirportModel(5);
 model.Data.nextSpawn = 1000;
 var localGoal = model.NextStageGoal.Value;
-Check(localGoal.Next == AirportStage.Regional && localGoal.Completed == 0 && localGoal.Required == 3 &&
-    localGoal.Rating == 72 && localGoal.Gates == 2, "local objective mirrors the promotion rules");
+Check(localGoal.Number == 2 && localGoal.Tier == AirportStage.Regional && localGoal.Completed == 0 &&
+    localGoal.Required == 3 && localGoal.Rating == 72 && localGoal.Gates == 2, "first stage objective mirrors the promotion rules");
 model.Data.score = 10000;
 Advance(model, 120);
-Check(model.Growth == AirportStage.Local && model.Data.flights.TrueForAll(flight => !flight.medium),
+Check(model.StageIndex == 0 && model.Data.flights.TrueForAll(flight => !flight.medium),
     "score and time do not advance the airport without completed flights");
 model.Data.flightsHandled = 3;
 model.Data.rating = 68;
 model.Tick();
-Check(model.Growth == AirportStage.Local, "poor operations delay progression");
+Check(model.StageIndex == 0, "poor operations delay regional progression");
 model.Data.rating = 95;
 model.Tick();
-Check(model.Growth == AirportStage.Regional, "healthy completed flights unlock regional traffic");
-var regionalGoal = model.NextStageGoal.Value;
-Check(regionalGoal.Completed == 0 && regionalGoal.Required == 10 && regionalGoal.Gates == 3 &&
-    regionalGoal.Rating == 76, "regional progress starts from the first stage threshold");
-model.Data.flightsHandled = 12;
+Check(model.StageIndex == 1 && model.Growth == AirportStage.Regional, "healthy completed flights open regional traffic");
+float regionalInterval = model.StageFlightInterval;
+model.Data.flightsHandled = 7;
 model.Tick();
-Check(model.Growth == AirportStage.Regional && model.NextStageGoal.Value.Completed == 9,
-    "regional progress uses stage departures and still needs one more");
+Check(model.StageIndex == 2 && model.StageFlightInterval < regionalInterval &&
+    model.NextStageGoal.Value.Required == 6, "second regional stage adds demand and a new objective");
 model.Data.flightsHandled = 13;
 model.Tick();
-Check(model.Growth == AirportStage.Regional, "international needs apron capacity");
+Check(model.StageIndex == 2, "international still needs apron capacity");
 int growthCost = model.Plan(Node(11,7), Node(11,5), plan);
 Check(model.BuildTaxiway(plan, growthCost) && model.BuildGate(Node(11,5), true), "expand the apron");
 model.Tick();
-Check(model.Growth == AirportStage.International, "connected third stand unlocks international operations");
-var internationalGoal = model.NextStageGoal.Value;
-Check(internationalGoal.Completed == 0 && internationalGoal.Required == 14 && internationalGoal.Gates == 4 &&
-    internationalGoal.Rating == 79, "international objective matches the hub promotion rules");
+Check(model.StageIndex == 3 && model.Growth == AirportStage.International, "connected third stand unlocks international operations");
+model.Data.flightsHandled = 18;
+model.Tick();
+Check(model.StageIndex == 4, "international traffic advances to stage five");
+model.Data.flightsHandled = 23;
+model.Tick();
+Check(model.StageIndex == 5, "international traffic advances to stage six");
 model.Data.flightsHandled = 27;
 model.Tick();
-Check(model.Growth == AirportStage.International, "hub requires an additional live stand");
+Check(model.StageIndex == 5, "hub requires an additional connected stand");
 int extraCost = model.Plan(Node(17,7), Node(17,5), plan);
 Check(model.BuildTaxiway(plan, extraCost) && model.BuildGate(Node(17,5), false), "add fourth stand");
 model.Tick();
-Check(model.Growth == AirportStage.Hub && !model.NextStageGoal.HasValue, "hub enters endless operations after stage three");
-var restoredHub = new AirportModel(JsonSerializer.Deserialize<AirportData>(
-    JsonSerializer.Serialize(model.Data, contentOptions), contentOptions));
-Check(restoredHub.Growth == AirportStage.Hub && restoredHub.Data.flightsHandled == 27 && !restoredHub.NextStageGoal.HasValue,
-    "existing save format preserves stage and progress");
-Console.WriteLine("PASS stage objectives, completion, capacity gates, and save restoration");
+Check(model.StageIndex == 6 && model.Growth == AirportStage.Hub, "the original hub save begins with stage seven");
+foreach (var (flights, index) in new[] {(34, 7), (42, 8), (51, 9), (61, 10)})
+{
+    float previousInterval = model.StageFlightInterval;
+    model.Data.flightsHandled = flights - 1;
+    model.Tick();
+    Check(model.StageIndex == index - 1, "a stage cannot clear a flight early");
+    model.Data.flightsHandled++;
+    model.Tick();
+    Check(model.StageIndex == index && model.StageFlightInterval <= previousInterval, "each hub objective increases or sustains demand");
+}
+Check(!model.NextStageGoal.HasValue && !model.Ended, "the tenth clear opens endless operations");
+
+AirportModel RestoreStage()
+{
+    return new AirportModel(JsonSerializer.Deserialize<AirportData>(
+        JsonSerializer.Serialize(model.Data, contentOptions), contentOptions));
+}
+var restoredHub = RestoreStage();
+Check(restoredHub.StageIndex == AirportModel.StageCount && restoredHub.Data.flightsHandled == 61 &&
+    !restoredHub.NextStageGoal.HasValue, "existing save format preserves all completed stages");
+model.Data.flightsHandled = 37;
+var previousHubSave = RestoreStage();
+Check(previousHubSave.StageIndex == 7 && previousHubSave.NextStageGoal.Value.Completed == 3 &&
+    previousHubSave.NextStageGoal.Value.Required == 8 &&
+    previousHubSave.Data.gates.Count == 4, "an old hub save keeps its airport and earns credit for prior flights");
+Console.WriteLine("PASS all ten stage clears, rising demand, capacity gates, and old saves");
 
 foreach (AirportSite site in Enum.GetValues(typeof(AirportSite)))
 {
