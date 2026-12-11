@@ -31,9 +31,9 @@ namespace AirportFlow
         internal int Best { get; private set; }
         internal bool Menu { get; private set; }
         internal bool Home => activity.AtHome;
-        internal bool HomeDifficulty { get; private set; }
+        internal bool DifficultyPicker { get; private set; }
         internal bool MissionBriefing { get; private set; }
-        internal AirportDifficulty PreferredDifficulty { get; private set; }
+        internal AirportDifficulty NextDifficulty { get; private set; } = AirportDifficulty.Relaxed;
         internal bool CanContinue => activity.HasRun && !Model.Ended;
         internal bool PauseMenu { get; private set; }
         internal bool ControlMenu { get; private set; }
@@ -113,9 +113,7 @@ namespace AirportFlow
             Best = PlayerPrefs.GetInt(SaveKey + ".best", 0);
             string dataDirectory = System.IO.Path.Combine(Application.persistentDataPath, "AirportFlow");
             ContentUpdates = new AirportContentUpdates(dataDirectory);
-            int preferred = PlayerPrefs.GetInt(SaveKey + ".difficulty", (int)AirportDifficulty.Standard);
-            PreferredDifficulty = Enum.IsDefined(typeof(AirportDifficulty), preferred) ? (AirportDifficulty)preferred : AirportDifficulty.Standard;
-            Model = NewModel(difficulty: PreferredDifficulty);
+            Model = NewModel(difficulty: AirportDifficulty.Relaxed);
             Model.LiveContent = ContentUpdates.Current;
             NextSite = Model.Data.site;
             recordThreshold = Best;
@@ -244,7 +242,11 @@ namespace AirportFlow
                         Sound.Queue(AirportCue.Record);
                         hud.Highlight("NEW BEST  ·  " + Model.Data.score);
                     }
-                    if (clearedStage) hud.ShowStageClear(stage + 1, currentStage);
+                    if (clearedStage)
+                    {
+                        hud.ShowStageClear(stage + 1, currentStage);
+                        RecordAirportClear();
+                    }
                     if (completedFlight && Model.Mission == null) TrackBest();
                     if (Model.Ended || Model.MissionFinished || Model.Data.reward)
                     {
@@ -819,20 +821,27 @@ namespace AirportFlow
             hud.Refresh();
         }
 
-        internal void OpenHomeDifficulty()
+        internal int ClearedDifficulties(AirportSite site) => AirportCampaign.ClearCount(
+            PlayerPrefs.GetInt(AirportCampaign.ProgressKey(site), 0));
+
+        private void RecordAirportClear()
         {
-            ShowMenu(true);
-            HomeDifficulty = true;
-            hud.Refresh();
+            int previous = ClearedDifficulties(Model.Data.site);
+            int cleared = AirportCampaign.RecordClear(previous, Model);
+            if (cleared <= previous) return;
+            PlayerPrefs.SetInt(AirportCampaign.ProgressKey(Model.Data.site), cleared);
+            PlayerPrefs.Save();
+            hud.Highlight(cleared == AirportCampaign.Difficulties.Length ? "ALL DIFFICULTIES CLEARED" :
+                AirportCampaign.Label(AirportCampaign.Difficulties[cleared]).ToUpperInvariant() + " UNLOCKED");
         }
 
-        internal void SetDifficulty(AirportDifficulty difficulty)
+        internal void SelectDifficulty(AirportDifficulty difficulty)
         {
-            if (!Home || !HomeDifficulty) return;
-            PreferredDifficulty = difficulty;
-            PlayerPrefs.SetInt(SaveKey + ".difficulty", (int)difficulty);
-            PlayerPrefs.Save();
-            ShowMenu(false);
+            if (!DifficultyPicker || !AirportCampaign.IsUnlocked(ClearedDifficulties(NextSite), difficulty)) return;
+            NextDifficulty = difficulty;
+            DifficultyPicker = false;
+            ConfirmRestart = true;
+            hud.Refresh();
         }
 
         internal void CycleSpeed()
@@ -891,7 +900,7 @@ namespace AirportFlow
         {
             if (visible) CancelDraft();
             Menu = visible;
-            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = HomeDifficulty = MissionBriefing = false;
+            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = DifficultyPicker = MissionBriefing = false;
             PendingFacility = null;
             CancelGesture();
             hud.Refresh();
@@ -990,7 +999,7 @@ namespace AirportFlow
             if (!SitePicker || WorldAirports.Profile(site).Code == null) return;
             NextSite = site;
             SitePicker = false;
-            ConfirmRestart = true;
+            DifficultyPicker = true;
             hud.Refresh();
         }
 
@@ -998,14 +1007,22 @@ namespace AirportFlow
 
         internal void ReopenAirportPicker()
         {
-            ConfirmRestart = false;
+            ConfirmRestart = DifficultyPicker = false;
             SitePicker = true;
+            hud.Refresh();
+        }
+
+        internal void ReopenDifficultyPicker()
+        {
+            ConfirmRestart = false;
+            DifficultyPicker = true;
             hud.Refresh();
         }
 
         internal void Restart()
         {
-            var airport = ConfirmRestart ? NewModel(NextSite, PreferredDifficulty) : NewModel(Model.Data.site, Model.Data.difficulty);
+            if (ConfirmRestart && !AirportCampaign.IsUnlocked(ClearedDifficulties(NextSite), NextDifficulty)) return;
+            var airport = ConfirmRestart ? NewModel(NextSite, NextDifficulty) : NewModel(Model.Data.site, Model.Data.difficulty);
             activity.MarkRunStarted();
             SwitchOperation(airport, startPaused: true);
             hud.Refresh();
@@ -1027,7 +1044,7 @@ namespace AirportFlow
             CanAutoStart = Paused = startPaused;
             activity.OpenOperation();
             PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu =
-                ConfirmRestart = SitePicker = HomeDifficulty = MissionBriefing = Menu = false;
+                ConfirmRestart = SitePicker = DifficultyPicker = MissionBriefing = Menu = false;
             PendingFacility = null;
             TrafficStudy = new TrafficComparison();
             LargeGate = MediumGate = false;

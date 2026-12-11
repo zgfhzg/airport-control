@@ -96,6 +96,37 @@ Check(relaxed.Data.rating > standard.Data.rating && standard.Data.rating > exper
     "difficulty also changes the rating loss for a diversion");
 Console.WriteLine("PASS difficulty tuning, saved selection, and legacy Standard restoration");
 
+int clearedIncheon = 0;
+Check(AirportCampaign.IsUnlocked(clearedIncheon, AirportDifficulty.Relaxed) &&
+    !AirportCampaign.IsUnlocked(clearedIncheon, AirportDifficulty.Standard) &&
+    !AirportCampaign.IsUnlocked(clearedIncheon, AirportDifficulty.Expert), "new airport opens only Easy");
+var easyIncheon = new AirportModel(12, AirportSite.Incheon, AirportDifficulty.Relaxed);
+easyIncheon.Data.stage = AirportStage.International;
+easyIncheon.Data.flightsHandled = 17;
+Check(AirportCampaign.RecordClear(0, easyIncheon) == 0, "one flight short never unlocks the next difficulty");
+easyIncheon.Data.flightsHandled++;
+clearedIncheon = AirportCampaign.RecordClear(0, easyIncheon);
+Check(clearedIncheon == 1 && AirportCampaign.IsUnlocked(clearedIncheon, AirportDifficulty.Standard) &&
+    !AirportCampaign.IsUnlocked(clearedIncheon, AirportDifficulty.Expert) &&
+    AirportCampaign.RecordClear(clearedIncheon, easyIncheon) == 1, "Easy unlocks only Normal and replay is idempotent");
+var normalIncheon = new AirportModel(13, AirportSite.Incheon, AirportDifficulty.Standard);
+normalIncheon.Data.stage = AirportStage.Hub;
+normalIncheon.Data.flightsHandled = 34;
+Check(AirportCampaign.RecordClear(0, normalIncheon) == 0 &&
+    AirportCampaign.RecordClear(clearedIncheon, normalIncheon) == 2, "Normal cannot skip Easy and unlocks Hard");
+var hardIncheon = new AirportModel(14, AirportSite.Incheon, AirportDifficulty.Expert);
+hardIncheon.Data.stage = AirportStage.Hub;
+hardIncheon.Data.flightsHandled = 61;
+Check(AirportCampaign.RecordClear(2, hardIncheon) == 3 &&
+    AirportCampaign.ProgressKey(AirportSite.Incheon) != AirportCampaign.ProgressKey(AirportSite.Fukuoka) &&
+    WorldAirports.Selectable.Select(AirportCampaign.ProgressKey).Distinct().Count() == WorldAirports.Selectable.Length,
+    "Hard completes the campaign and airports have separate progression keys");
+normalIncheon.Data.rating = 0;
+Check(AirportCampaign.RecordClear(1, normalIncheon) == 1 &&
+    AirportCampaign.RecordClear(1, StartMission(AirportMission.Fukuoka)) == 1,
+    "failed operations and missions cannot advance airport difficulty");
+Console.WriteLine("PASS airport-specific difficulty locks, clear thresholds, replay and key isolation");
+
 var fukuoka = AirportMission.Fukuoka;
 var freeOperations = new AirportModel(31, AirportSite.Incheon, AirportDifficulty.Expert);
 var beforeMission = JsonSerializer.Serialize(freeOperations.Data, contentOptions);

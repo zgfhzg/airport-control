@@ -19,11 +19,14 @@ namespace AirportFlow
         private readonly AirportSession session;
         public RectTransform Safe { get; }
         public RectTransform Markers { get; }
-        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot, homeCard, homeActions;
+        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot, homeCard, homeActions, difficultyChoices;
         private readonly Button continueGame;
-        private readonly Text currentRun, difficultyButton;
+        private readonly Text currentRun;
         private readonly Image newGameGraphic;
         private readonly Image[] airportCards = new Image[WorldAirports.Selectable.Length];
+        private readonly Text[] airportProgress = new Text[WorldAirports.Selectable.Length];
+        private readonly Button[] difficultyCards = new Button[AirportCampaign.Difficulties.Length];
+        private readonly Text[] difficultyStatus = new Text[AirportCampaign.Difficulties.Length];
         private readonly Text rating, time, score, budget, pauseLabel, speedLabel, runway, selection, hint, status, best, trafficLoad, points;
         private readonly Image timeIcon;
         private readonly Text budgetCaption;
@@ -250,7 +253,6 @@ namespace AirportFlow
             newGameGraphic = (Image)newGame.targetGraphic;
             MakeButton(HomeRow(homeActions, "Missions", 100, 86), "MISSIONS", session.OpenMissions, true, out _);
             MakeButton(HomeRow(homeActions, "Settings", 200, 86), "SETTINGS", () => session.ShowMenu(true), true, out _);
-            MakeButton(HomeRow(homeActions, "Difficulty", 300, 86), "", session.OpenHomeDifficulty, true, out difficultyButton);
 
             modalRoot = Rect(Safe, "Session overlay");
             modalFade = modalRoot.gameObject.AddComponent<CanvasGroup>();
@@ -280,11 +282,36 @@ namespace AirportFlow
                 airportCards[i] = (Image)button.targetGraphic;
                 Label(Box(box, "Airport code", 14, 17, 245, 22, 0, .5f), profile.Code, 15, TextAnchor.MiddleLeft, InkSoft, true);
                 Label(Box(box, "Airport name", 14, -12, 245, 31, 0, .5f), profile.Name, 22, TextAnchor.MiddleLeft, Ink, true);
+                airportProgress[i] = Label(Box(box, "Airport clears", -14, 17, 145, 22, 1, .5f),
+                    "", 14, TextAnchor.MiddleRight, InkSoft, true);
             }
             var cancelMap = Box(mapChoices, "Cancel airport selection", 24, -474, 572, 91, 0, 1);
             cancelMap.pivot = new Vector2(0, 1);
             MakeButton(cancelMap, "BACK", session.ExitAirportSelection, false, out _);
             mapChoices.gameObject.SetActive(false);
+            difficultyChoices = Rect(modalCard, "Airport difficulty selection");
+            for (int i = 0; i < AirportCampaign.Difficulties.Length; i++)
+            {
+                var difficulty = AirportCampaign.Difficulties[i];
+                var box = Box(difficultyChoices, "Difficulty " + difficulty, 24 + 360 * i, -150, 340, 247, 0, 1);
+                box.pivot = new Vector2(0, 1);
+                difficultyCards[i] = MakeButton(box, "", () => session.SelectDifficulty(difficulty), false, out _);
+                var strip = Box(box, "Runway gold stripe", 22, -25, 56, 5, 0, 1);
+                Panel(strip, ColorOf("#af7832"), false, 0);
+                Label(Box(box, "Difficulty title", 22, 63, 295, 44, 0, .5f), AirportCampaign.Label(difficulty),
+                    33, TextAnchor.MiddleLeft, Ink, true);
+                Label(Box(box, "Clear condition", 22, 14, 295, 34, 0, .5f),
+                    "Clear stage " + AirportCampaign.ClearStage(difficulty), 20, TextAnchor.MiddleLeft, InkSoft, true);
+                string description = difficulty == AirportDifficulty.Relaxed ? "More time to plan" :
+                    difficulty == AirportDifficulty.Standard ? "Steady arrivals" : "Less holding time";
+                Label(Box(box, "Traffic profile", 22, -23, 295, 27, 0, .5f), description, 17, TextAnchor.MiddleLeft, InkSoft);
+                difficultyStatus[i] = Label(Box(box, "Unlock state", 22, -80, 295, 32, 0, .5f),
+                    "", 17, TextAnchor.MiddleLeft, Ink, true);
+            }
+            var difficultyBack = Box(difficultyChoices, "Choose another airport", 24, -420, 319, 90, 0, 1);
+            difficultyBack.pivot = new Vector2(0, 1);
+            MakeButton(difficultyBack, "←   CHOOSE AIRPORT", session.ReopenAirportPicker, false, out _);
+            difficultyChoices.gameObject.SetActive(false);
             modalRoot.gameObject.SetActive(false);
         }
 
@@ -679,16 +706,15 @@ namespace AirportFlow
             bool canResume = session.CanContinue;
             continueGame.gameObject.SetActive(canResume);
             currentRun.transform.parent.gameObject.SetActive(canResume);
-            homeCard.sizeDelta = new Vector2(600, canResume ? 750 : 608);
+            homeCard.sizeDelta = new Vector2(600, canResume ? 650 : 508);
             homeActions.anchoredPosition = new Vector2(0, canResume ? -340 : -198);
             newGameGraphic.color = ColorOf(canResume ? "#e6edf1" : "#efd498");
             if (canResume)
             {
                 string progress = model.NextStageGoal.HasValue ? "STAGE " + (model.StageIndex + 1) + "/" + AirportModel.StageCount : "ENDLESS";
                 Set(currentRun, WorldAirports.Name(model.Data.site) + "  ·  " + progress + "  ·  " +
-                    model.Data.difficulty.ToString().ToUpperInvariant());
+                    AirportCampaign.Label(model.Data.difficulty).ToUpperInvariant());
             }
-            Set(difficultyButton, "DIFFICULTY   /   " + session.PreferredDifficulty.ToString().ToUpperInvariant());
         }
 
         private static void LayoutList(FlightList list, int flights)
@@ -1001,12 +1027,22 @@ namespace AirportFlow
             ModalAction(3, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
         }
 
-        private void PaintDifficultyOption(int index, AirportDifficulty difficulty, string description)
+        private void PaintDifficultyPicker()
         {
-            string name = difficulty.ToString().ToUpperInvariant();
-            bool selected = session.PreferredDifficulty == difficulty;
-            ModalAction(index, name + (selected ? "  (SELECTED)" : "") + "\n" + description,
-                () => session.SetDifficulty(difficulty));
+            var airport = WorldAirports.Profile(session.NextSite);
+            int cleared = session.ClearedDifficulties(session.NextSite);
+            modalCard.sizeDelta = new Vector2(1120, 538);
+            Set(modalHeading, airport.Code + "  ·  " + airport.Name);
+            Set(modalBody, "Choose a difficulty. Each clear unlocks the next here.");
+            for (int i = 0; i < difficultyCards.Length; i++)
+            {
+                bool unlocked = AirportCampaign.IsUnlocked(cleared, AirportCampaign.Difficulties[i]);
+                difficultyCards[i].interactable = unlocked;
+                ((Image)difficultyCards[i].targetGraphic).color = ColorOf(i < cleared ? "#dae8df" : unlocked ? "#efd498" : "#e0e6eb");
+                string state = i < cleared ? "CLEARED  ·  REPLAY" : unlocked ? "AVAILABLE  ·  PLAY" :
+                    "LOCKED  ·  CLEAR " + AirportCampaign.Label(AirportCampaign.Difficulties[i - 1]).ToUpperInvariant();
+                Set(difficultyStatus[i], state);
+            }
         }
 
         private static string MissionTrafficForecast(AirportModel model)
@@ -1057,6 +1093,7 @@ namespace AirportFlow
             bool overlayOpen = session.Home ? session.Menu : session.Modal;
             modalRoot.gameObject.SetActive(overlayOpen);
             mapChoices.gameObject.SetActive(overlayOpen && session.SitePicker);
+            difficultyChoices.gameObject.SetActive(overlayOpen && session.DifficultyPicker);
             if (overlayOpen && !modalWasOpen && Application.isPlaying) modalFade.alpha = 0;
             modalWasOpen = overlayOpen;
             if (!overlayOpen) return;
@@ -1079,17 +1116,27 @@ namespace AirportFlow
                 Set(modalHeading, "Choose an airport");
                 Set(modalBody, "");
                 for (int i = 0; i < WorldAirports.Selectable.Length; i++)
-                    airportCards[i].color = WorldAirports.Selectable[i] == session.NextSite ? ColorOf("#efd498") : ColorOf("#e6edf1");
+                {
+                    var site = WorldAirports.Selectable[i];
+                    airportCards[i].color = site == session.NextSite ? ColorOf("#efd498") : ColorOf("#e6edf1");
+                    Set(airportProgress[i], session.ClearedDifficulties(site) + "/" + AirportCampaign.Difficulties.Length + " CLEARED");
+                }
+                return;
+            }
+            if (session.DifficultyPicker)
+            {
+                PaintDifficultyPicker();
                 return;
             }
             if (session.ConfirmRestart)
             {
                 var airport = WorldAirports.Profile(session.NextSite);
                 Set(modalHeading, airport.Name);
-                Set(modalBody, session.SiteHint + "\nDifficulty: " + session.PreferredDifficulty +
+                Set(modalBody, session.SiteHint + "\n" + AirportCampaign.Label(session.NextDifficulty) +
+                    "  ·  Clear stage " + AirportCampaign.ClearStage(session.NextDifficulty) +
                     (session.CanContinue ? ". Starting replaces the current game." : "."));
                 ModalAction(0, "START   " + airport.Code, session.Restart);
-                ModalAction(1, "CHANGE AIRPORT", session.ReopenAirportPicker);
+                ModalAction(1, "CHANGE DIFFICULTY", session.ReopenDifficultyPicker);
                 ModalAction(2, "CANCEL", session.ExitAirportSelection);
                 return;
             }
@@ -1164,25 +1211,13 @@ namespace AirportFlow
             }
             if (session.Home)
             {
-                if (session.HomeDifficulty)
-                {
-                    Set(modalHeading, "Difficulty");
-                    Set(modalBody, "Choose a difficulty for new games. Saved games keep their original setting.");
-                    PaintDifficultyOption(0, AirportDifficulty.Relaxed, "More time between arrivals");
-                    PaintDifficultyOption(1, AirportDifficulty.Standard, "Regular traffic");
-                    PaintDifficultyOption(2, AirportDifficulty.Expert, "Closer arrivals, less holding time");
-                    ModalAction(3, "BACK", () => session.ShowMenu(false));
-                }
-                else
-                {
-                    Set(modalHeading, "Settings");
-                    Set(modalBody, "Adjust audio, haptics and frame rate.");
-                    ModalAction(0, "SOUND & HAPTICS", () => session.ShowAudio(true));
-                    ModalAction(1, "FRAME RATE   /   " + (session.Prefer30 ? "30 FPS" :
-                        session.FrameTarget == 30 ? "60 FPS · COOLING AT 30" : "60 FPS"), session.ToggleFrameRate);
-                    ModalAction(2, "DEVICE & UPDATES", () => session.ShowUpdates(true));
-                    ModalAction(3, "BACK", () => session.ShowMenu(false));
-                }
+                Set(modalHeading, "Settings");
+                Set(modalBody, "Adjust audio, haptics and frame rate.");
+                ModalAction(0, "SOUND & HAPTICS", () => session.ShowAudio(true));
+                ModalAction(1, "FRAME RATE   /   " + (session.Prefer30 ? "30 FPS" :
+                    session.FrameTarget == 30 ? "60 FPS · COOLING AT 30" : "60 FPS"), session.ToggleFrameRate);
+                ModalAction(2, "DEVICE & UPDATES", () => session.ShowUpdates(true));
+                ModalAction(3, "BACK", () => session.ShowMenu(false));
                 return;
             }
             if (session.ControlMenu)
