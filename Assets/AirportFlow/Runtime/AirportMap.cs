@@ -32,7 +32,7 @@ namespace AirportFlow
         private static readonly Color RouteTint = AirportHud.ColorOf("#b5daf3");
         private AirportModel previous;
         private int revision = -1, gridRevision = -1;
-        private SpriteRenderer auxiliaryStrip, terminalB, terminalC;
+        private SpriteRenderer auxiliaryStrip, terminalB, terminalC, workZone;
         private readonly SpriteRenderer sceneryRenderer;
         private Text terminalBLabel, terminalCLabel;
         private static readonly Vector3 WestTerminal = new Vector3(1.69f, 5.35f);
@@ -200,6 +200,13 @@ namespace AirportFlow
                 HideFrom(tiles, tileId);
                 HideFrom(arrows, arrowsUsed);
                 HideFrom(runwayHolds, holdsUsed);
+                if (model.Mission?.WorkZone is { } closure)
+                {
+                    if (!workZone) workZone = AddSprite(world, "Closed taxiway", Asset("Taxiway"), Vector3.zero, 4);
+                    PlaceSegment(workZone, closure.A, closure.B);
+                    workZone.color = DeadlockTint;
+                }
+                if (workZone) workZone.gameObject.SetActive(model.Mission?.WorkZone != null);
                 PaintFacilities(model);
             }
             bool assigning = !session.Modal && session.Mode == AirportSession.Tool.Inspect && selected?.state == FlightState.Holding;

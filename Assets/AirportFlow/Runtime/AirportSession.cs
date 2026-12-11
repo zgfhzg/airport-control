@@ -34,7 +34,8 @@ namespace AirportFlow
         internal bool DifficultyPicker { get; private set; }
         internal bool StagePicker { get; private set; }
         internal int NextStage { get; private set; }
-        internal bool MissionBriefing { get; private set; }
+        internal bool MissionPicker { get; private set; }
+        internal AirportMission PendingMission { get; private set; }
         internal AirportDifficulty NextDifficulty { get; private set; } = AirportDifficulty.Relaxed;
         internal bool CanContinue => activity.HasRun && !Model.Ended && !Model.CampaignCleared;
         internal bool PauseMenu { get; private set; }
@@ -87,6 +88,7 @@ namespace AirportFlow
         private AirportHud hud;
         private AirportMap map;
         private AirportModel operationBeforeMission;
+        private bool missionFromAirport;
         private EventSystem eventSystem;
         private PointerEventData pointerData;
         private float nextHud, nextPreferenceFlush, fittedSize;
@@ -249,6 +251,11 @@ namespace AirportFlow
                         hud.ShowStageClear(stage + 1, currentStage);
                     }
                     if (Model.CampaignCleared) RecordStageClear();
+                    if (Model.MissionCleared && !MissionClearedBefore(Model.Mission))
+                    {
+                        PlayerPrefs.SetInt(Model.Mission.ProgressKey, 1);
+                        PlayerPrefs.Save();
+                    }
                     if (completedFlight && Model.Mission == null) TrackBest();
                     if (Model.Ended || Model.MissionFinished || Model.CampaignCleared || Model.Data.reward)
                     {
@@ -720,7 +727,8 @@ namespace AirportFlow
 
         internal void SetTool(Tool tool)
         {
-            if (Model.Mission != null && tool != Tool.Inspect) return;
+            if (tool == Tool.Gate && !Model.GateToolsAvailable ||
+                (tool == Tool.Build || tool == Tool.Remove) && !Model.TaxiwayToolsAvailable) return;
             CancelDraft();
             Mode = tool;
             Selected = 0;
@@ -803,22 +811,55 @@ namespace AirportFlow
             ShowMenu(false);
         }
 
+        internal bool MissionClearedBefore(AirportMission mission) => PlayerPrefs.GetInt(mission.ProgressKey, 0) == 1;
+
         internal void OpenMissions()
         {
             ShowMenu(true);
-            MissionBriefing = true;
+            MissionPicker = true;
             hud.Refresh();
         }
 
-        internal void LaunchFukuokaMission()
+        internal void OpenAirportMission()
         {
-            if (Model.Mission == null)
+            if (!DifficultyPicker) return;
+            var mission = AirportMission.At(NextSite);
+            if (mission == null) return;
+            missionFromAirport = true;
+            DifficultyPicker = false;
+            PendingMission = mission;
+            hud.Refresh();
+        }
+
+        internal void SelectMission(AirportMission mission)
+        {
+            if (!MissionPicker) return;
+            missionFromAirport = false;
+            MissionPicker = false;
+            PendingMission = mission;
+            hud.Refresh();
+        }
+
+        internal void BackFromMissionBriefing()
+        {
+            PendingMission = null;
+            if (missionFromAirport) DifficultyPicker = true;
+            else MissionPicker = true;
+            hud.Refresh();
+        }
+
+        internal void LaunchMission()
+        {
+            AirportMission mission = Model.Mission;
+            if (mission == null)
             {
-                if (!Home || !MissionBriefing) return;
+                mission = PendingMission;
+                if (mission == null) return;
                 operationBeforeMission = Model;
             }
             else if (!Model.MissionFinished) return;
-            SwitchOperation(AirportModel.StartMission(AirportMission.Fukuoka), startPaused: false);
+            SwitchOperation(AirportModel.StartMission(mission), startPaused: mission.AllowsTaxiwayWork);
+            if (mission.AllowsTaxiwayWork) SetTool(Tool.Build);
             Sound?.RequestAudio();
             hud.Refresh();
         }
@@ -932,7 +973,8 @@ namespace AirportFlow
         {
             if (visible) CancelDraft();
             Menu = visible;
-            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = DifficultyPicker = StagePicker = MissionBriefing = false;
+            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = DifficultyPicker = StagePicker = MissionPicker = false;
+            PendingMission = null;
             PendingFacility = null;
             CancelGesture();
             hud.Refresh();
@@ -1088,7 +1130,8 @@ namespace AirportFlow
             CanAutoStart = Paused = startPaused;
             activity.OpenOperation();
             PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu =
-                ConfirmRestart = SitePicker = DifficultyPicker = StagePicker = MissionBriefing = Menu = false;
+                ConfirmRestart = SitePicker = DifficultyPicker = StagePicker = MissionPicker = Menu = false;
+            PendingMission = null;
             PendingFacility = null;
             TrafficStudy = new TrafficComparison();
             LargeGate = MediumGate = false;

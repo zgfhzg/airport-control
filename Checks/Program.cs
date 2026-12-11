@@ -206,6 +206,79 @@ Check(beforeMission == JsonSerializer.Serialize(freeOperations.Data, contentOpti
     "mission traffic does not mutate another active airport");
 Console.WriteLine($"PASS Fukuoka mission: six departures in {finishTime:0}s, fixed replay, clean bonus, and gate bottleneck");
 
+Check(AirportMission.Selectable.Select(mission => mission.Site).SequenceEqual(WorldAirports.Selectable) &&
+    AirportMission.Selectable.Select(mission => mission.ProgressKey).Distinct().Count() == WorldAirports.Selectable.Length,
+    "every airport has a dedicated mission and its own completion key");
+foreach (var scenario in AirportMission.Selectable.Where(mission => mission != fukuoka))
+{
+    var operation = StartMission(scenario);
+    Check(IsValidSave(operation.Data) && !operation.GateToolsAvailable && !operation.SetAutomation(true),
+        "mission begins with a valid fixed apron and manual dispatch");
+    if (scenario.WorkZone is { } closure)
+    {
+        var detour = new List<int>();
+        Check(operation.ConnectedStageGates() == 0 && operation.TaxiwayToolsAvailable &&
+            operation.Plan(closure.A, closure.B, detour) < 0 && !operation.BuildTaxiway(detour, 1),
+            "work zone blocks both route planning and direct reconstruction");
+        int belowA = Node(X(closure.A), Y(closure.A) - 1);
+        int belowB = Node(X(closure.B), Y(closure.B) - 1);
+        int detourCost = operation.Plan(closure.A, belowA, detour);
+        Check(operation.BuildTaxiway(detour, detourCost), "link first side of detour");
+        detourCost = operation.Plan(belowA, belowB, detour);
+        Check(operation.BuildTaxiway(detour, detourCost), "connect around closed segment");
+        detourCost = operation.Plan(belowB, closure.B, detour);
+        Check(operation.BuildTaxiway(detour, detourCost) && operation.MissionObjectiveProgress == 1 &&
+            operation.ConnectedStageGates() == operation.Data.gates.Count && operation.Data.budget == 4,
+            "detour restores two-way access and uses the advertised budget");
+    }
+    DispatchChallenge(operation, protectMedium: true);
+    Check(operation.MissionCleared && operation.MissionObjectiveProgress >= scenario.Target,
+        scenario.Title + " is playable: " + operation.Data.flightsHandled + " flights, objective " +
+        operation.MissionObjectiveProgress + " at " + operation.Data.time + "s. " + string.Join(" / ", operation.Log));
+    Console.WriteLine("PASS " + scenario.Title + " at " + operation.Data.time.ToString("0") + "s including its objective");
+}
+
+var crowdedIncheon = StartMission(AirportMission.At(AirportSite.Incheon));
+DispatchChallenge(crowdedIncheon, protectMedium: false);
+Check(crowdedIncheon.MissionFinished && crowdedIncheon.Data.flightsHandled == crowdedIncheon.Mission.Arrivals.Length &&
+    !crowdedIncheon.MissionCleared && crowdedIncheon.MissionObjectiveProgress < crowdedIncheon.Mission.Target,
+    "occupying Incheon’s medium stand with a small aircraft can miss the objective even when every flight departs: " +
+    crowdedIncheon.Data.flightsHandled + " departed, objective " + crowdedIncheon.MissionObjectiveProgress);
+Console.WriteLine("PASS Incheon clears only when the medium-stand priority objective is met");
+
+static void DispatchChallenge(AirportModel operation, bool protectMedium)
+{
+    var scenario = operation.Mission;
+    var used = new HashSet<int>();
+    for (int i = 0; i < 8000 && !operation.MissionFinished; i++)
+    {
+        foreach (var flight in operation.Data.flights)
+        {
+            if (flight.state != FlightState.Ready) continue;
+            operation.Depart(flight.id, scenario.Objective == MissionObjective.AuxiliaryDepartures);
+        }
+        foreach (var flight in operation.Data.flights)
+        {
+            if (flight.state != FlightState.Holding) continue;
+            Gate preferred = null;
+            int bestCost = int.MaxValue;
+            foreach (var gate in operation.Data.gates)
+            {
+                if (!operation.CanAssign(flight, gate)) continue;
+                int gateCost = scenario.Objective == MissionObjective.SeparateStands && !used.Contains(gate.id) ? -100 :
+                    scenario.Objective == MissionObjective.WestTerminal && operation.GateTerminal(gate) == 'B' ? -100 : 0;
+                if (!flight.medium && gate.medium) gateCost += protectMedium ? 10 : -10;
+                if (gateCost >= bestCost) continue;
+                preferred = gate;
+                bestCost = gateCost;
+            }
+            if (preferred != null && operation.Assign(flight.id, preferred.id)) used.Add(preferred.id);
+        }
+        operation.Tick();
+        if (i % 20 == 0) Check(IsValidSave(operation.Data), "mission respects airport reservations");
+    }
+}
+
 var model = new AirportModel(42);
 Check(model.Assign(1, 1), "first flight assignment");
 Check(!model.Assign(model.Spawn(true, true).id, 1), "reserved gate");

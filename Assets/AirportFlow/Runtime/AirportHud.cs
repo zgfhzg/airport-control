@@ -19,10 +19,11 @@ namespace AirportFlow
         private readonly AirportSession session;
         public RectTransform Safe { get; }
         public RectTransform Markers { get; }
-        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot, homeCard, homeActions, difficultyChoices, stageChoices;
+        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot, homeCard, homeActions, difficultyChoices, stageChoices, missionChoices;
         private readonly Button continueGame;
         private readonly Text currentRun;
         private readonly Image newGameGraphic;
+        private readonly Text[] missionStatuses = new Text[AirportMission.Selectable.Length];
         private readonly Text[] airportProgress = new Text[WorldAirports.Selectable.Length];
         private readonly Button[] difficultyCards = new Button[AirportCampaign.Difficulties.Length];
         private readonly Button[] stageCards = new Button[4];
@@ -311,6 +312,9 @@ namespace AirportFlow
             var difficultyBack = Box(difficultyChoices, "Back to airports", 24, -420, 319, 90, 0, 1);
             difficultyBack.pivot = new Vector2(0, 1);
             MakeButton(difficultyBack, "BACK", session.ReopenAirportPicker, false, out _);
+            var airportMission = Box(difficultyChoices, "Airport challenge", 777, -420, 319, 90, 0, 1);
+            airportMission.pivot = new Vector2(0, 1);
+            MakeButton(airportMission, "AIRPORT CHALLENGE", session.OpenAirportMission, false, out _);
             difficultyChoices.gameObject.SetActive(false);
             stageChoices = Rect(modalCard, "Airport stage selection");
             for (int i = 0; i < stageCards.Length; i++)
@@ -333,6 +337,23 @@ namespace AirportFlow
             endless.pivot = new Vector2(0, 1);
             MakeButton(endless, "ENDLESS OPERATIONS", session.SelectEndless, false, out _);
             stageChoices.gameObject.SetActive(false);
+            missionChoices = Rect(modalCard, "Airport challenge selection");
+            for (int i = 0; i < AirportMission.Selectable.Length; i++)
+            {
+                var mission = AirportMission.Selectable[i];
+                var profile = WorldAirports.Profile(mission.Site);
+                var box = Box(missionChoices, mission.Title, 24 + 538 * (i % 2), -119 - 117 * (i / 2), 524, 106, 0, 1);
+                box.pivot = new Vector2(0, 1);
+                MakeButton(box, "", () => session.SelectMission(mission), false, out _);
+                Label(Box(box, "Airport", 18, 17, 370, 24, 0, .5f), profile.Code + "  ·  " + profile.Name,
+                    18, TextAnchor.MiddleLeft, InkSoft, true);
+                Label(Box(box, "Challenge title", 18, -14, 478, 34, 0, .5f), mission.Title, 25, TextAnchor.MiddleLeft, Ink, true);
+                missionStatuses[i] = Label(Box(box, "Challenge status", -18, 17, 131, 24, 1, .5f), "", 14, TextAnchor.MiddleRight, InkSoft, true);
+            }
+            var missionBack = Box(missionChoices, "Back from challenges", 24, -474, 319, 91, 0, 1);
+            missionBack.pivot = new Vector2(0, 1);
+            MakeButton(missionBack, "BACK", () => session.ShowMenu(false), false, out _);
+            missionChoices.gameObject.SetActive(false);
             modalRoot.gameObject.SetActive(false);
         }
 
@@ -628,8 +649,8 @@ namespace AirportFlow
             var data = model.Data;
             Set(score, data.flightsHandled.ToString());
             Set(rating, Mathf.CeilToInt(data.rating) + "%");
-            Set(budgetCaption, model.Mission == null ? "BUILD" : "GATES");
-            Set(budget, (model.Mission == null ? data.budget : data.gates.Count).ToString());
+            Set(budgetCaption, model.TaxiwayToolsAvailable ? "BUILD" : "GATES");
+            Set(budget, (model.TaxiwayToolsAvailable ? data.budget : data.gates.Count).ToString());
             Set(time, Clock(data.time));
             PaintStage(model);
             Set(best, "SCORE " + data.score + "   /   BEST " + Mathf.Max(session.Best, data.score));
@@ -681,10 +702,18 @@ namespace AirportFlow
             Set(runway, usingRunway != null ? "RWY 09/27   •   " + usingRunway.Code :
                 data.time < data.runwayAvailableAt ? "RWY 09/27   •   SEPARATION" :
                 model.RunwayExitBlocked ? "RWY 09/27   •   EXIT OCCUPIED" : "RWY 09/27   •   CLEAR");
-            toolCapsule.sizeDelta = new Vector2(model.Mission == null ? 473 : 124, 112);
+            toolCapsule.sizeDelta = new Vector2(model.GateToolsAvailable ? 473 : model.TaxiwayToolsAvailable ? 357 : 124, 112);
+            var removeTool = (RectTransform)operations[(int)AirportSession.Tool.Remove].transform;
+            removeTool.anchoredPosition = new Vector2(model.GateToolsAvailable ? 355 : 239, 0);
             for (int i = 0; i < operations.Length; i++)
             {
-                operations[i].gameObject.SetActive(model.Mission == null || i == (int)AirportSession.Tool.Inspect);
+                var tool = (AirportSession.Tool)i;
+                operations[i].gameObject.SetActive(tool switch
+                {
+                    AirportSession.Tool.Inspect => true,
+                    AirportSession.Tool.Gate => model.GateToolsAvailable,
+                    _ => model.TaxiwayToolsAvailable
+                });
                 bool selected = i == (int)session.Mode;
                 ((Image)operations[i].targetGraphic).color = selected ? ColorOf("#efd498") : ColorOf("#465b71");
                 toolCaptions[i].color = toolIcons[i].color = selected ? Ink : White;
@@ -694,7 +723,10 @@ namespace AirportFlow
             Set(gateKind, (session.LargeGate ? "LARGE   " : session.MediumGate ? "MEDIUM   " : "SMALL   ") + model.GateCost(session.MediumGate, session.LargeGate));
             status.transform.parent.gameObject.SetActive(!session.HasDraft);
             if (Time.unscaledTime >= hintUntil || session.HasDraft) hint.transform.parent.gameObject.SetActive(false);
-            string fallback = session.Mode == AirportSession.Tool.Build ? "Drag on the grid to connect a taxiway" :
+            string fallback = session.Mode == AirportSession.Tool.Build ?
+                (model.Mission?.AllowsTaxiwayWork == true ?
+                    (model.MissionObjectiveProgress == 0 ? "Build a short loop around the red closure" : "Detour open  •  Switch to Inspect to assign aircraft") :
+                    "Drag on the grid to connect a taxiway") :
                 session.Mode == AirportSession.Tool.Gate ? "Tap a connected endpoint below the taxi spine" :
                 session.Mode == AirportSession.Tool.Remove ? "Tap an unreserved taxiway to remove it" :
                 data.time == 0 ? "Select an arrival, then tap a free gate" :
@@ -769,8 +801,10 @@ namespace AirportFlow
             if (model.Mission != null)
             {
                 int target = model.Mission.Arrivals.Length;
-                Set(stageTitle, "FUK   ·   " + model.Data.flightsHandled + " / " + target + " FLIGHTS");
-                Set(stageProgress, Clock(Mathf.Ceil(model.Mission.Deadline - model.Data.time)) + " LEFT");
+                Set(stageTitle, WorldAirports.Profile(model.Mission.Site).Code + "   ·   " + model.Data.flightsHandled + " / " + target + " FLIGHTS");
+                string remaining = Clock(Mathf.Ceil(model.Mission.Deadline - model.Data.time));
+                Set(stageProgress, model.Mission.Target == 0 ? remaining + " LEFT" :
+                    remaining + "  ·  " + model.MissionObjectiveProgress + "/" + model.Mission.Target + " " + model.Mission.ProgressLabel);
                 stageFill.anchorMax = new Vector2((float)model.Data.flightsHandled / target, 1);
                 return;
             }
@@ -1109,14 +1143,13 @@ namespace AirportFlow
             return "NEXT 60s   ·   " + forecast.Small + " SMALL   " + forecast.Medium + " MED   ·   ETA " + next;
         }
 
-        private void PaintMissionBriefing()
+        private void PaintMissionBriefing(AirportMission mission)
         {
-            var mission = AirportMission.Fukuoka;
             Set(modalHeading, mission.Title);
-            Set(modalBody, "Complete " + mission.Arrivals.Length + " flights in " + Clock(mission.Deadline) + " with two gates.\n" +
-                "Bonus: clear each takeoff within " + mission.ClearanceGoal + "s of service.");
-            ModalAction(0, "START MISSION", session.LaunchFukuokaMission);
-            ModalAction(1, "BACK", () => session.ShowMenu(false));
+            Set(modalBody, "Complete " + mission.Arrivals.Length + " flights in " + Clock(mission.Deadline) + ".\n" + mission.Brief +
+                (mission.AllowsTaxiwayWork ? " Build while paused, then press Play." : ""));
+            ModalAction(0, "START CHALLENGE", session.LaunchMission);
+            ModalAction(1, "BACK", session.BackFromMissionBriefing);
         }
 
         private void PaintMissionResult(AirportModel model)
@@ -1137,10 +1170,13 @@ namespace AirportFlow
                 wait += "  [" + AirportModel.X(report.Hotspot.a) + "," + AirportModel.Y(report.Hotspot.a) + "–" +
                     AirportModel.X(report.Hotspot.b) + "," + AirportModel.Y(report.Hotspot.b) + "]";
             bool bonus = model.MissionCleared && model.MissionClearanceDelay <= model.Mission.ClearanceGoal;
+            string objective = model.Mission.Target > 0
+                ? model.Mission.ProgressLabel + " " + model.MissionObjectiveProgress + "/" + model.Mission.Target
+                : "Fast departure bonus: " + (bonus ? "earned" : "missed");
             Set(modalBody, model.Data.flightsHandled + "/" + model.Mission.Arrivals.Length + " flights  ·  " +
                 model.Data.diversions + " diverted  ·  " + Clock(model.Data.time) + "\n" + wait +
-                "\nFast departure bonus: " + (bonus ? "earned" : "missed"));
-            ModalAction(0, "RETRY SAME SCHEDULE", session.LaunchFukuokaMission);
+                "\n" + objective);
+            ModalAction(0, "RETRY SAME SCHEDULE", session.LaunchMission);
             ModalAction(1, "MAIN MENU", session.ReturnHome);
         }
 
@@ -1151,6 +1187,7 @@ namespace AirportFlow
             mapChoices.gameObject.SetActive(overlayOpen && session.SitePicker);
             difficultyChoices.gameObject.SetActive(overlayOpen && session.DifficultyPicker);
             stageChoices.gameObject.SetActive(overlayOpen && session.StagePicker);
+            missionChoices.gameObject.SetActive(overlayOpen && session.MissionPicker);
             if (overlayOpen && !modalWasOpen && Application.isPlaying) modalFade.alpha = 0;
             modalWasOpen = overlayOpen;
             if (!overlayOpen) return;
@@ -1202,10 +1239,19 @@ namespace AirportFlow
                 ModalAction(2, "CANCEL", session.ExitAirportSelection);
                 return;
             }
-            if (session.Home && session.MissionBriefing)
+            if (session.MissionPicker)
+            {
+                modalCard.sizeDelta = new Vector2(1120, 590);
+                Set(modalHeading, "Airport challenges");
+                Set(modalBody, "Choose a scenario. Each replay uses the same schedule.");
+                for (int i = 0; i < missionStatuses.Length; i++)
+                    Set(missionStatuses[i], session.MissionClearedBefore(AirportMission.Selectable[i]) ? "CLEARED" : "");
+                return;
+            }
+            if (session.PendingMission != null)
             {
                 modalCard.sizeDelta = new Vector2(620, 423);
-                PaintMissionBriefing();
+                PaintMissionBriefing(session.PendingMission);
                 return;
             }
             if (model.MissionFinished)

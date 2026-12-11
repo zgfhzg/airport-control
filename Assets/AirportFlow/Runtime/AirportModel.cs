@@ -128,6 +128,13 @@ namespace AirportFlow
 
         internal static AirportModel StartCampaignStage(int seed, AirportSite site, int stage)
         {
+            var airport = new AirportModel(NewStageAirport(seed, site, stage));
+            airport.Spawn(false, true);
+            return airport;
+        }
+
+        private static AirportData NewStageAirport(int seed, AirportSite site, int stage)
+        {
             var profile = WorldAirports.Profile(site);
             if (profile.Code == null || !AirportCampaign.IsStage(stage))
                 throw new ArgumentOutOfRangeException(profile.Code == null ? nameof(site) : nameof(stage));
@@ -161,9 +168,7 @@ namespace AirportFlow
                 for (int x = 5; x <= 20; x += 3)
                     AddCampaignLink(data, Node(x, profile.Spine), Node(x, bypass));
             }
-            var airport = new AirportModel(data);
-            airport.Spawn(false, true);
-            return airport;
+            return data;
         }
 
         private static void ExtendCampaignSpur(AirportData data, int x, int fromY, int toY)
@@ -444,7 +449,9 @@ namespace AirportFlow
             for (int i = 1; i < plan.Count; i++)
             {
                 if (i < plan.Count - 1 && !BuildableTerrain(plan[i])) return -1;
-                if (edges.ContainsKey(EdgeKey(plan[i - 1], plan[i]))) continue;
+                int key = EdgeKey(plan[i - 1], plan[i]);
+                if (MissionBlocksTaxiway(key)) return -1;
+                if (edges.ContainsKey(key)) continue;
                 if (GateAt(plan[i - 1]) != null || GateAt(plan[i]) != null) return -1;
                 cost += AirportBalance.TaxiwayCost;
             }
@@ -463,14 +470,14 @@ namespace AirportFlow
 
         public bool BuildTaxiway(IReadOnlyList<int> plan, int cost)
         {
-            if (Ended || Mission != null || plan.Count < 2 || cost < 1 || cost > (plan.Count - 1) * AirportBalance.TaxiwayCost || cost > Data.budget) return false;
+            if (Ended || MissionFinished || !TaxiwayToolsAvailable || plan.Count < 2 || cost < 1 || cost > (plan.Count - 1) * AirportBalance.TaxiwayCost || cost > Data.budget) return false;
             var newEdges = new List<Taxiway>(plan.Count - 1);
             var checkedLinks = new HashSet<int>();
             for (int i = 1; i < plan.Count; i++)
             {
                 int a = plan[i - 1], b = plan[i];
                 int key = EdgeKey(a, b);
-                if (!SiteConnection(a) || !SiteConnection(b) || GridDistance(a, b) != 1 || !checkedLinks.Add(key)) return false;
+                if (!SiteConnection(a) || !SiteConnection(b) || GridDistance(a, b) != 1 || MissionBlocksTaxiway(key) || !checkedLinks.Add(key)) return false;
                 if (edges.ContainsKey(key)) continue;
                 if (GateAt(a) != null || GateAt(b) != null) return false;
                 newEdges.Add(new Taxiway { a = a, b = b });
@@ -515,7 +522,7 @@ namespace AirportFlow
 
         public bool EditTaxiway(int key, int direction)
         {
-            if (Ended || Mission != null || direction < -1 || direction > 2 || !edges.TryGetValue(key, out var edge)) return false;
+            if (Ended || MissionFinished || !TaxiwayToolsAvailable || direction < -1 || direction > 2 || !edges.TryGetValue(key, out var edge)) return false;
             if (edge.direction == direction) return true;
             if (edgeOwners.ContainsKey(key)) return false;
             var updates = new List<(Flight flight, List<int> route)>();
@@ -725,7 +732,8 @@ namespace AirportFlow
             int reward = (flight.large ? AirportBalance.LargeReward : flight.medium ? AirportBalance.MediumReward : AirportBalance.SmallReward) + (Data.time - flight.readyAt < 32 ? 25 : 0);
             Data.score += reward;
             Data.rating = Math.Min(100, Data.rating + AirportBalance.CompletionRatingRecovery);
-            Data.budget += flight.large ? 3 : flight.medium ? 2 : 1;
+            if (Mission == null) Data.budget += flight.large ? 3 : flight.medium ? 2 : 1;
+            else RecordMissionDeparture(flight);
             if (Mission == null && Data.flightsHandled % AirportBalance.RewardInterval == 0) Data.reward = true;
             Emit(flight.Code + " departed  +" + reward);
             Cue?.Invoke(AirportCue.Departure);
