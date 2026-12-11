@@ -588,6 +588,8 @@ namespace AirportFlow
                 case FlightState.Holding: return "In holding";
                 case FlightState.LandingQueued: return "Landing queued";
                 case FlightState.Landing: return "Landing";
+                case FlightState.PadLanding: return "Landing at pad";
+                case FlightState.PadTakeoff: return "Leaving pad";
                 case FlightState.RunwayExit: return "Clearing runway";
                 case FlightState.AtGate: return "At gate";
                 case FlightState.TaxiIn: return "Taxi to gate";
@@ -607,7 +609,7 @@ namespace AirportFlow
         {
             ((Image)row.button.targetGraphic).color = f.id == session.Selected ? ColorOf("#c9deed") : ColorOf("#eff3f5");
             Set(row.label, f.Code);
-            Set(row.subtitle, (f.priorityRequest ? "PRIORITY  /  " : f.large ? "HEAVY  /  " : f.medium ? "MED  /  " : "SMALL  /  ") + State(f));
+            Set(row.subtitle, (f.helicopter ? "HELI  /  " : f.priorityRequest ? "PRIORITY  /  " : f.large ? "HEAVY  /  " : f.medium ? "MED  /  " : "SMALL  /  ") + State(f));
             Set(row.indicator, f.InAir ? Clock(Mathf.Ceil(f.fuel)) : f.state == FlightState.Ready ? "READY" : f.auxiliaryDeparture ? "27L" : session.Model.GateLabel(session.Model.FindGate(f.gate)));
             row.indicator.color = f.InAir && f.fuel < 21 ? Coral : Slate;
         }
@@ -686,8 +688,8 @@ namespace AirportFlow
             int inbound = 0, outbound = 0, holding = 0, runwayQueue = 0, taxiQueue = 0;
             foreach (var f in data.flights)
             {
-                if (f.state == FlightState.Holding || f.state == FlightState.LandingQueued) holding++;
-                if (f.state == FlightState.LandingQueued || f.state == FlightState.TakeoffQueued) runwayQueue++;
+                if (!f.helicopter && (f.state == FlightState.Holding || f.state == FlightState.LandingQueued)) holding++;
+                if (!f.helicopter && (f.state == FlightState.LandingQueued || f.state == FlightState.TakeoffQueued)) runwayQueue++;
                 if (f.state == FlightState.Waiting) taxiQueue++;
                 if (f.InAir)
                 {
@@ -846,7 +848,7 @@ namespace AirportFlow
             {
                 int count = model.Data.flightsHandled, goal = model.CampaignGoal;
                 Set(stageTitle, "STAGE " + model.Data.campaignStage + "   ·   " + WorldAirports.Profile(model.Data.site).Code);
-                Set(stageProgress, count + " / " + goal + " DEPARTURES");
+                Set(stageProgress, count + " / " + goal + (model.AdvancedStandTypes ? " DEPARTURES · H1" : " DEPARTURES"));
                 stageFill.anchorMax = new Vector2(Mathf.Clamp01((float)count / goal), 1);
                 return;
             }
@@ -921,7 +923,7 @@ namespace AirportFlow
             actionState = flight.state;
             bool ready = actionState == FlightState.Ready;
             bool queued = actionState == FlightState.LandingQueued;
-            bool offerSecondary = ready && model.CanUseAuxiliaryRunway(flight.node);
+            bool offerSecondary = ready && !flight.helicopter && model.CanUseAuxiliaryRunway(flight.node);
             actionCard.sizeDelta = new Vector2(345, ready || queued ? 169 : 60);
             actionButton.gameObject.SetActive(ready || queued);
             auxiliaryButton.gameObject.SetActive(offerSecondary);
@@ -937,7 +939,7 @@ namespace AirportFlow
             else if (ready)
             {
                 Set(actionTitle, flight.Code + "  ·  READY");
-                Set(actionButtonText, offerSecondary ? "AUTO RUNWAY" : "CLEAR TAKEOFF");
+                Set(actionButtonText, flight.helicopter ? "CLEAR PAD TAKEOFF" : offerSecondary ? "AUTO RUNWAY" : "CLEAR TAKEOFF");
             }
             else Set(actionTitle, flight.Code + "  ·  " + (actionState == FlightState.Servicing ?
                 ServiceStatus(flight, model) : "AT GATE"));
@@ -1011,11 +1013,11 @@ namespace AirportFlow
                 string status = State(flight);
                 if (flight.state == FlightState.Holding)
                 {
-                    status = "No gate ready";
+                    status = flight.helicopter ? "Helipad occupied" : "No compatible gate";
                     foreach (var target in model.Data.gates)
                     {
                         if (!model.CanAssign(flight, target)) continue;
-                        status = "Tap a lit gate";
+                        status = flight.helicopter ? "Tap H1 helipad" : "Tap a lit gate";
                         break;
                     }
                 }
@@ -1024,7 +1026,7 @@ namespace AirportFlow
             else if (gate != null)
             {
                 var occupant = model.FindFlight(gate.owner);
-                Set(selection, model.GateLabel(gate) + "  /  " + (occupant != null ? State(occupant) :
+                Set(selection, model.StandLabel(gate) + "  /  " + (occupant != null ? State(occupant) :
                     model.GateConnected(gate) ? "Available" : "Disconnected"));
                 if (canRemoveGate) Detail(0, "REMOVE GATE", session.RemoveWorkshopStand);
             }
@@ -1344,7 +1346,9 @@ namespace AirportFlow
                 var airport = WorldAirports.Profile(session.NextSite);
                 bool endless = session.NextStage == 0;
                 Set(modalHeading, airport.Code + (endless ? "  ·  Endless" : "  ·  Stage " + session.NextStage));
-                Set(modalBody, session.SiteHint + "\n" + AirportCampaign.Label(session.NextDifficulty) +
+                string briefing = !endless && session.NextDifficulty == AirportDifficulty.Expert ?
+                    "Match S / M / L gates. Use H1 for helicopters." : session.SiteHint;
+                Set(modalBody, briefing + "\n" + AirportCampaign.Label(session.NextDifficulty) +
                     (endless ? "  ·  Grow the airport continuously" : "  ·  Complete " + AirportCampaign.FlightGoal(session.NextStage) + " departures") +
                     (session.CanContinue ? ". Starting replaces the current game." : "."));
                 ModalAction(0, endless ? "START ENDLESS" : "START STAGE " + session.NextStage, session.Restart);

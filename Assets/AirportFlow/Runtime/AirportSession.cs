@@ -696,7 +696,8 @@ namespace AirportFlow
                 {
                     GateAssignmentBlock.WaitForHolding => "Wait until the aircraft is holding.",
                     GateAssignmentBlock.InUse => "This gate is in use.",
-                    GateAssignmentBlock.TooSmall => "This gate is too small for this aircraft.",
+                    GateAssignmentBlock.TooSmall => "This aircraft needs a " + selected.TypeCode + " gate or larger.",
+                    GateAssignmentBlock.WrongStandType => selected.helicopter ? "Helicopters use the H1 helipad." : "H1 is reserved for helicopters.",
                     GateAssignmentBlock.Disconnected => "Connect this gate to the runway first.",
                     _ => "This gate is unavailable."
                 };

@@ -112,6 +112,7 @@ for (int stage = 1; stage <= StageCount; stage++)
         airport.CampaignGoal > 0 && airport.StageIndex == stage - 1 &&
         airport.Data.difficulty == AirportCampaign.Difficulty(stage), "stage opens at its tier with a fresh ledger: " + site + " " + stage);
     Check(airport.ConnectedStageGates() == expectedGates &&
+        airport.Data.gates.Count(gate => gate.helipad) == (stage >= 8 ? 1 : 0) &&
         airport.TerminalCount == (stage >= 7 ? 3 : stage >= 4 ? 2 : 1) &&
         (stage >= 8 ? airport.AuxiliaryRunwayLinked : !airport.HasAuxiliaryRunway),
         "each stage starts with connected facilities: " + site + " " + stage);
@@ -154,6 +155,62 @@ foreach (int stage in new[] { 1, 4, 8, 10 })
         "a completed stage stops the clock and restores without awarding duplicate points");
 }
 Console.WriteLine("PASS selectable stages across six airports, legacy migration, unlocks, replay, restoration, and complete flight loops");
+
+var normalWithoutPad = StartCampaignStage(21, AirportSite.Kansai, 7);
+normalWithoutPad.Data.nextSpawn = 1000f;
+Advance(normalWithoutPad, 50f, () => Dispatch(normalWithoutPad));
+Check(!normalWithoutPad.AdvancedStandTypes && normalWithoutPad.Data.flights.All(flight => !flight.helicopter),
+    "Normal keeps the fixed-wing traffic rules after the Hard helicopter arrival time");
+
+var rotorcraftAirport = StartCampaignStage(21, AirportSite.Kansai, 8);
+rotorcraftAirport.Data.nextSpawn = 1000f;
+rotorcraftAirport.Data.nextHelicopterAt = 1000f;
+var pad = rotorcraftAirport.Data.gates.Single(gate => gate.helipad);
+var small = rotorcraftAirport.FindFlight(1);
+var mediumAircraft = rotorcraftAirport.Spawn(true, true);
+var largeAircraft = rotorcraftAirport.Spawn(true, true, large: true);
+var heli = rotorcraftAirport.Spawn(false, true, helicopter: true);
+var otherHeli = rotorcraftAirport.Spawn(false, true, helicopter: true);
+Check(rotorcraftAirport.Data.gates.Where(gate => !gate.helipad).Select(gate => gate.TypeCode).Distinct().Count() == 3 &&
+    rotorcraftAirport.AssignmentBlock(mediumAircraft, rotorcraftAirport.FindGate(1)) == GateAssignmentBlock.TooSmall &&
+    rotorcraftAirport.AssignmentBlock(largeAircraft, rotorcraftAirport.FindGate(2)) == GateAssignmentBlock.TooSmall &&
+    rotorcraftAirport.CanAssign(largeAircraft, rotorcraftAirport.Data.gates.Single(gate => gate.large)),
+    "Hard marks S/M/L and enforces medium and heavy stand dimensions");
+Check(!rotorcraftAirport.Assign(small.id, pad.id) && !rotorcraftAirport.Assign(heli.id, 1) &&
+    rotorcraftAirport.Assign(heli.id, pad.id) && !rotorcraftAirport.Assign(otherHeli.id, pad.id),
+    "a helipad exclusively reserves for one rotorcraft; a fixed-wing gate cannot receive helicopters");
+Check(rotorcraftAirport.CancelLanding(heli.id) && rotorcraftAirport.Assign(heli.id, pad.id) &&
+    rotorcraftAirport.Assign(small.id, 1), "pad reservations can be canceled before clearance");
+rotorcraftAirport.Tick();
+Check(heli.state == FlightState.PadLanding && small.state == FlightState.Landing &&
+    rotorcraftAirport.RunwayFlight(false) == small && !heli.OnRunway && heli.route.Count == 0,
+    "the helipad landing and a normal runway landing operate independently");
+
+var heliRestored = new AirportModel(JsonSerializer.Deserialize<AirportData>(
+    JsonSerializer.Serialize(rotorcraftAirport.Data, contentOptions), contentOptions));
+Check(IsValidSave(heliRestored.Data) && heliRestored.FindGate(pad.id).owner == heli.id,
+    "an airborne transition restores pad ownership alongside the runway");
+Advance(heliRestored, 19f);
+var landedHeli = heliRestored.FindFlight(heli.id);
+Check(landedHeli.state == FlightState.Ready && !heliRestored.Depart(heli.id, useAuxiliary: true) &&
+    heliRestored.Depart(heli.id) && !heliRestored.Assign(otherHeli.id, pad.id),
+    "helicopters service at H1 and keep the pad reserved until they leave");
+int handledBeforePadDeparture = heliRestored.Data.flightsHandled;
+Advance(heliRestored, 5f);
+Check(heliRestored.FindFlight(heli.id) == null && heliRestored.FindGate(pad.id).owner == 0 &&
+    heliRestored.Data.flightsHandled == handledBeforePadDeparture + 1 && heliRestored.Assign(otherHeli.id, pad.id),
+    "vertical departure awards once and makes the pad available again");
+
+var scheduledRotorcraft = StartCampaignStage(22, AirportSite.Incheon, 10);
+scheduledRotorcraft.Data.nextSpawn = 1000f;
+scheduledRotorcraft.SetAutomation(true);
+Advance(scheduledRotorcraft, 45f);
+Check(scheduledRotorcraft.Data.flights.Exists(flight => flight.helicopter && flight.state == FlightState.PadLanding),
+    "Hard timed traffic spawns helicopters and automatic dispatch sends them to H1");
+Advance(scheduledRotorcraft, 24f);
+Check(scheduledRotorcraft.Data.flights.All(flight => !flight.helicopter),
+    "auto dispatch completes the rotorcraft turnaround");
+Console.WriteLine("PASS Hard-only helipad, distinct stand types, incompatible assignments, independent runway and pad operations, restore and auto dispatch");
 
 var fukuoka = AirportMission.Fukuoka;
 var freeOperations = new AirportModel(31, AirportSite.Incheon, AirportDifficulty.Expert);

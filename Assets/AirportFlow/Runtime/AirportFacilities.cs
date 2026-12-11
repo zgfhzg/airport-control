@@ -83,12 +83,14 @@ namespace AirportFlow
             TerminalCount >= 2 && X(gate.node) < 10 ? 'B' :
             TerminalCount >= 3 && X(gate.node) >= 15 ? 'C' : 'A';
 
-        internal string GateLabel(Gate gate) => GateTerminal(gate).ToString() + gate.id;
+        internal string GateLabel(Gate gate) => gate.helipad ? "H1" : GateTerminal(gate).ToString() + gate.id;
+
+        internal string StandLabel(Gate gate) => AdvancedStandTypes && !gate.helipad ? GateLabel(gate) + " · " + gate.TypeCode : GateLabel(gate);
 
         private float GateServiceFactor(Flight flight)
         {
             var gate = FindGate(flight.gate);
-            return gate != null && GateTerminal(gate) != 'A' ? .85f : 1f;
+            return !flight.helicopter && gate != null && GateTerminal(gate) != 'A' ? .85f : 1f;
         }
 
         internal static int DepartureNode(Flight flight) => flight.auxiliaryDeparture ? AuxEntry : Entry;

@@ -130,7 +130,7 @@ namespace AirportFlow
         internal int ConnectedStageGates()
         {
             int connected = 0;
-            foreach (var gate in Data.gates) if (GateConnected(gate)) connected++;
+            foreach (var gate in Data.gates) if (!gate.helipad && GateConnected(gate)) connected++;
             return connected;
         }
 

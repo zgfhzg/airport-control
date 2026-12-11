@@ -216,12 +216,13 @@ namespace AirportFlow
                 var pad = layoutChanged ? Acquire(pads, i, session.gate, "Gate " + model.GateLabel(gate), Asset("Gate"), 5) : pads[i];
                 if (layoutChanged)
                 {
+                    pad.sprite = Asset(gate.helipad ? "Helipad" : "Gate");
                     pad.transform.localPosition = Position(gate.node);
                     pad.transform.localScale = gate.large ? new Vector3(1.4f, 1.18f, 1) : gate.medium ? new Vector3(1.2f, 1.07f, 1) : Vector3.one;
                     if (i == gateLabels.Count) gateLabels.Add(Marker());
                     Text marker = gateLabels[i];
                     marker.gameObject.SetActive(true);
-                    marker.text = model.GateLabel(gate);
+                    marker.text = model.StandLabel(gate);
                     marker.color = AirportHud.ColorOf("#fffcef");
                 }
                 var flight = model.FindFlight(gate.owner);
@@ -358,9 +359,10 @@ namespace AirportFlow
 
         private static Vector3 ApproachPosition(Flight flight, float time, float age)
         {
-            var approachEnd = new Vector3(7.5f, 12);
+            var approachEnd = flight.helicopter ? new Vector3(17.5f, 2.25f) : new Vector3(7.5f, 12);
+            var entry = flight.helicopter ? new Vector3(24.2f, 2.15f) : new Vector3(.2f, 11.6f);
             if (age <= AirportBalance.ApproachSeconds)
-                return Vector3.Lerp(new Vector3(.2f, 11.6f), approachEnd, age / AirportBalance.ApproachSeconds);
+                return Vector3.Lerp(entry, approachEnd, age / AirportBalance.ApproachSeconds);
             float phase = time * .32f + flight.id * 2.4f;
             var outside = new Vector3(6.5f + 1.25f * Mathf.Cos(phase), 11.85f + .36f * Mathf.Sin(phase));
             return Vector3.Lerp(approachEnd, outside, Mathf.Clamp01(age - AirportBalance.ApproachSeconds));
@@ -369,8 +371,11 @@ namespace AirportFlow
         private static Vector3 HoldingPosition(Flight flight, float time, out float angle)
         {
             float phase = time * .19f + flight.id * 2.39996f;
-            angle = Mathf.Atan2(.73f * Mathf.Cos(phase), -3.7f * Mathf.Sin(phase)) * Mathf.Rad2Deg;
-            var orbit = new Vector3(12 + 3.7f * Mathf.Cos(phase), 12.26f + .73f * Mathf.Sin(phase));
+            float radiusX = flight.helicopter ? 2f : 3.7f;
+            float radiusY = flight.helicopter ? .38f : .73f;
+            angle = Mathf.Atan2(radiusY * Mathf.Cos(phase), -radiusX * Mathf.Sin(phase)) * Mathf.Rad2Deg;
+            var orbit = new Vector3((flight.helicopter ? 16 : 12) + radiusX * Mathf.Cos(phase),
+                (flight.helicopter ? 2.2f : 12.26f) + radiusY * Mathf.Sin(phase));
             if (flight.approachAgeAtHolding <= 0) return orbit;
             float blend = Mathf.Clamp01(time - flight.holdingEnteredAt);
             return Vector3.Lerp(ApproachPosition(flight, flight.holdingEnteredAt, flight.approachAgeAtHolding), orbit, blend);
@@ -387,6 +392,20 @@ namespace AirportFlow
                 return position;
             }
             if (flight.InAir) return HoldingPosition(flight, time, out angle);
+            if (flight.state == FlightState.PadLanding || flight.state == FlightState.PadTakeoff)
+            {
+                Vector3 pad = Position(flight.node);
+                float progress = Mathf.SmoothStep(0, 1, flight.age / flight.PadTime);
+                if (flight.state == FlightState.PadLanding)
+                {
+                    Vector3 start = HoldingPosition(flight, time - flight.age, out _);
+                    Vector3 direction = pad - start;
+                    angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+                    return Vector3.Lerp(start, pad, Mathf.InverseLerp(0, .75f, progress));
+                }
+                angle = -90f;
+                return Vector3.Lerp(pad, new Vector3(pad.x, -1.5f), Mathf.InverseLerp(.28f, 1, progress));
+            }
             if (flight.state == FlightState.Landing)
             {
                 const float align = .32f;
@@ -522,12 +541,12 @@ namespace AirportFlow
         private AircraftView SpawnView(Flight flight)
         {
             var view = available.Count > 0 ? available.Pop() : CreateView();
-            view.plane.sprite = Asset(flight.large ? "AircraftLarge" : flight.medium ? "AircraftMedium" : "Aircraft");
+            view.plane.sprite = Asset(flight.helicopter ? "Helicopter" : flight.large ? "AircraftLarge" : flight.medium ? "AircraftMedium" : "Aircraft");
             view.plane.gameObject.SetActive(true);
             view.shadow.gameObject.SetActive(true);
             view.initialized = false;
             view.visibleSince = Application.isPlaying ? Time.unscaledTime : -10;
-            view.callsign = flight.Code;
+            view.callsign = session.Model.AdvancedStandTypes ? flight.Code + " · " + flight.TypeCode : flight.Code;
             view.urgentTag = view.callsign + "  !";
             view.readyTag = view.callsign + "  +";
             view.tag.text = view.callsign;
@@ -599,7 +618,9 @@ namespace AirportFlow
                 view.angle = view.initialized ? Mathf.LerpAngle(view.angle, heading, Mathf.Min(1, Time.unscaledDeltaTime * 11)) : heading;
                 view.initialized = true;
                 view.plane.transform.SetLocalPositionAndRotation(point, Quaternion.Euler(0, 0, view.angle));
-                float altitude = flight.InAir ? 1 : flight.state == FlightState.Landing
+                float altitude = flight.InAir ? 1 : flight.state == FlightState.PadLanding
+                    ? 1 - Mathf.SmoothStep(0, 1, flight.age / flight.PadTime) : flight.state == FlightState.PadTakeoff
+                    ? Mathf.SmoothStep(0, 1, flight.age / flight.PadTime) : flight.state == FlightState.Landing
                     ? 1 - Mathf.SmoothStep(0, 1, Mathf.Clamp01(flight.age / (flight.RunwayTime * .44f)))
                     : flight.state == FlightState.TakingOff
                         ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.55f, 1, flight.age / flight.RunwayTime)) : 0;

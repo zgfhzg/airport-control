@@ -6,7 +6,7 @@ namespace AirportFlow
     public enum FlightState
     {
         Approaching, Holding, LandingQueued, Landing, TaxiIn, Waiting,
-        Servicing, Ready, TaxiOut, TakeoffQueued, TakingOff, AtGate, RunwayExit, Departed, Diverted
+        Servicing, Ready, TaxiOut, TakeoffQueued, TakingOff, AtGate, RunwayExit, Departed, Diverted, PadLanding, PadTakeoff
     }
     public enum RunwayPolicy { Balanced, Arrivals, Departures, Emergency }
 
@@ -14,7 +14,7 @@ namespace AirportFlow
     public sealed class Flight
     {
         public int id, gate, node = -1, next = -1;
-        public bool medium, large, outbound, priorityRequest, auxiliaryDeparture;
+        public bool medium, large, helicopter, outbound, priorityRequest, auxiliaryDeparture;
         public float serviceDuration, autoReassignAt;
         public int bufferNodePlusOne, tailNodePlusOne;
         public float tailUntil, holdingEnteredAt, approachAgeAtHolding;
@@ -28,7 +28,9 @@ namespace AirportFlow
         public bool OutsideHolding => state == FlightState.Approaching && age >= AirportBalance.ApproachSeconds;
         public float FuelCapacity => holdingLimit > 0 ? holdingLimit : AirportModel.HoldingSeconds;
         public bool OnRunway => state == FlightState.Landing || state == FlightState.RunwayExit || state == FlightState.TakingOff;
-        public float Service => large ? AirportBalance.LargeService : medium ? AirportBalance.MediumService : AirportBalance.SmallService;
+        public float Service => helicopter ? 12f : large ? AirportBalance.LargeService : medium ? AirportBalance.MediumService : AirportBalance.SmallService;
+        public float PadTime => state == FlightState.PadLanding ? 5f : 4f;
+        public string TypeCode => helicopter ? "HELI" : large ? "L" : medium ? "M" : "S";
         public float RunwayTime => state == FlightState.Landing ? (large ? 9f : medium ? 7f : 5f) : (large ? 8f : medium ? 6f : 4f);
         public float ClearanceDistance => large ? .45f : medium ? .33f : .14f;
         public float TaxiSpeed => large ? .73f : medium ? .86f : 1.08f;
@@ -38,7 +40,8 @@ namespace AirportFlow
     public sealed class Gate
     {
         public int id, node, owner;
-        public bool medium, large;
+        public bool medium, large, helipad;
+        public string TypeCode => helipad ? "H" : large ? "L" : medium ? "M" : "S";
         public string Code => "A" + id;
     }
 
@@ -66,6 +69,7 @@ namespace AirportFlow
         public AirportDifficulty difficulty;
         public AirportStage stage;
         public int campaignStage;
+        public float nextHelicopterAt;
         public AirportEvent airportEvent;
         public bool eventApplied;
         public int eventIndex;
@@ -128,7 +132,13 @@ namespace AirportFlow
 
         internal static AirportModel StartCampaignStage(int seed, AirportSite site, int stage)
         {
-            var airport = new AirportModel(NewStageAirport(seed, site, stage));
+            var data = NewStageAirport(seed, site, stage);
+            if (stage >= AirportCampaign.FirstStage(AirportDifficulty.Expert))
+            {
+                AddStartingHelipad(data);
+                data.nextHelicopterAt = 38f;
+            }
+            var airport = new AirportModel(data);
             airport.Spawn(false, true);
             return airport;
         }
@@ -286,13 +296,14 @@ namespace AirportFlow
             return (uint)Data.random / 4294967296f;
         }
 
-        public Flight Spawn(bool medium, bool holding = false, bool large = false)
+        public Flight Spawn(bool medium, bool holding = false, bool large = false, bool helicopter = false)
         {
+            if (helicopter && !AdvancedStandTypes) throw new InvalidOperationException("Helicopters require a Hard stage.");
             float fuel = (Data.time < AirportBalance.OpeningEnds ? AirportBalance.OpeningFuel : HoldingSeconds) *
                 AirportBalance.Difficulty(Data.difficulty).HoldingTime;
             var flight = new Flight
             {
-                id = Data.nextId++, medium = medium || large, large = large,
+                id = Data.nextId++, medium = !helicopter && (medium || large), large = !helicopter && large, helicopter = helicopter,
                 state = holding ? FlightState.Holding : FlightState.Approaching,
                 fuel = fuel, holdingLimit = fuel
             };
@@ -375,6 +386,7 @@ namespace AirportFlow
 
         public bool GateConnected(Gate gate)
         {
+            if (gate.helipad) return true;
             RefreshRunwayConnectivity();
             return reachableFromExit[gate.node] && (reachableToEntry[gate.node] ||
                 (Data.auxiliaryRunway && reachableToAux[gate.node]));
@@ -385,7 +397,7 @@ namespace AirportFlow
             var flight = FindFlight(flightId);
             var gate = FindGate(gateId);
             if (Ended || MissionFinished || WorkshopTrialFinished || !CanAssign(flight, gate)) return false;
-            if (!FindRoute(Exit, gate.node, flight.id, false, flight.route)) return false;
+            if (!flight.helicopter && !FindRoute(Exit, gate.node, flight.id, false, flight.route)) return false;
             gate.owner = flight.id;
             flight.gate = gate.id;
             flight.routeRevision = LayoutRevision;
@@ -417,6 +429,14 @@ namespace AirportFlow
         {
             var flight = FindFlight(id);
             if (Ended || MissionFinished || WorkshopTrialFinished || flight == null || flight.state != FlightState.Ready) return false;
+            if (flight.helicopter)
+            {
+                if (useAuxiliary) return false;
+                flight.outbound = true;
+                Transition(flight, FlightState.PadTakeoff);
+                Emit(flight.Code + " cleared for departure from " + GateLabel(FindGate(flight.gate)) + ".");
+                return true;
+            }
             bool auxiliary = useAuxiliary;
             if (useAuxiliary)
             {
@@ -643,7 +663,7 @@ namespace AirportFlow
             float priority = float.NegativeInfinity;
             foreach (var flight in Data.flights)
             {
-                if (flight.auxiliaryDeparture != auxiliary ||
+                if (flight.helicopter || flight.auxiliaryDeparture != auxiliary ||
                     (flight.state != FlightState.LandingQueued && flight.state != FlightState.TakeoffQueued)) continue;
                 float rank = RunwayPriority(flight);
                 if (rank <= priority) continue;
@@ -732,8 +752,10 @@ namespace AirportFlow
         private void Finish(Flight flight)
         {
             Data.flightsHandled++;
-            Data.passengers += flight.large ? 240 : flight.medium ? 120 : 40;
-            int reward = (flight.large ? AirportBalance.LargeReward : flight.medium ? AirportBalance.MediumReward : AirportBalance.SmallReward) + (Data.time - flight.readyAt < 32 ? 25 : 0);
+            Data.passengers += flight.helicopter ? 8 : flight.large ? 240 : flight.medium ? 120 : 40;
+            int baseReward = flight.helicopter ? 45 : flight.large ? AirportBalance.LargeReward :
+                flight.medium ? AirportBalance.MediumReward : AirportBalance.SmallReward;
+            int reward = baseReward + (Data.time - flight.readyAt < 32 ? 25 : 0);
             Data.score += reward;
             Data.rating = Math.Min(100, Data.rating + AirportBalance.CompletionRatingRecovery);
             if (Mission == null && !IsWorkshop) Data.budget += flight.large ? 3 : flight.medium ? 2 : 1;
@@ -756,6 +778,7 @@ namespace AirportFlow
                 UpdateGrowth();
                 AdvanceEvents();
                 AdvanceDemand();
+                AdvanceHelicopterDemand();
             }
             else AdvanceMissionDemand();
             AdmitApproaches();
@@ -783,6 +806,20 @@ namespace AirportFlow
                 }
                 switch (flight.state)
                 {
+                    case FlightState.LandingQueued when flight.helicopter:
+                        StartPadLanding(flight);
+                        break;
+                    case FlightState.PadLanding when flight.age >= flight.PadTime:
+                        Transition(flight, FlightState.AtGate);
+                        Emit(flight.Code + " landed at " + GateLabel(FindGate(flight.gate)) + ".");
+                        Cue?.Invoke(AirportCue.Touchdown);
+                        break;
+                    case FlightState.PadTakeoff when flight.age >= flight.PadTime:
+                        Transition(flight, FlightState.Departed);
+                        Finish(flight);
+                        RemoveFlight(i, flight);
+                        if (CampaignCleared) return;
+                        continue;
                     case FlightState.Landing when flight.age >= flight.RunwayTime:
                         Data.runwayAvailableAt = Data.time + RunwaySeparation;
                         Transition(flight, FlightState.RunwayExit);
@@ -851,7 +888,7 @@ namespace AirportFlow
             if (data == null || data.version != 1 || data.taxiways == null || data.gates == null || data.flights == null ||
                 data.gates.Count < 2 || data.gates.Count > Nodes || data.taxiways.Count > Nodes * 2 ||
                 data.flights.Count > 128 || data.nextId < 1 || data.budget < 0 || data.gateCredits < 0 ||
-                !Finite(data.time) || !Finite(data.nextSpawn) || !Finite(data.rating) || data.rating > 100 ||
+                !Finite(data.time) || !Finite(data.nextSpawn) || !Finite(data.nextHelicopterAt) || !Finite(data.rating) || data.rating > 100 ||
                 !Finite(data.serviceFactor) || data.serviceFactor <= 0 || !Finite(data.runwayAvailableAt) || !Finite(data.auxiliaryRunwayAvailableAt) ||
                 (!data.auxiliaryRunway && data.auxiliaryRunwayAvailableAt != 0) || data.extraTerminals < 0 || data.extraTerminals > 2 ||
                 !Finite(data.gatePressure) || !Finite(data.trafficPressure) || !Finite(data.demandPressure) || !Finite(data.runwayPressure) ||
@@ -880,12 +917,21 @@ namespace AirportFlow
             }
             var gates = new Dictionary<int, Gate>();
             var gateNodes = new HashSet<int>();
+            int padNode = -1;
             foreach (var gate in data.gates)
             {
-                if (gate == null || (gate.large && !gate.medium) || !InBuildZone(gate.node) || !FacilityTerrain(data, gate.node) || !gateNodes.Add(gate.node) ||
+                if (gate == null || (gate.helipad && (!IsAdvancedCampaign(data) || gate.medium || gate.large)) || (gate.large && !gate.medium) || !InBuildZone(gate.node) || !FacilityTerrain(data, gate.node) || !gateNodes.Add(gate.node) ||
                     gate.id < 1 || gate.id > data.gates.Count || gates.ContainsKey(gate.id)) return false;
                 gates.Add(gate.id, gate);
+                if (gate.helipad)
+                {
+                    if (padNode != -1) return false;
+                    padNode = gate.node;
+                }
             }
+            if (padNode >= 0)
+                foreach (var edge in links.Values)
+                    if (edge.a == padNode || edge.b == padNode) return false;
             var flights = new Dictionary<int, Flight>();
             var reserved = new HashSet<int>();
             int runwayUsers = 0, auxiliaryUsers = 0;
@@ -911,9 +957,11 @@ namespace AirportFlow
                     (flight.auxiliaryDeparture && (!data.auxiliaryRunway || !flight.outbound)) ||
                     (flight.OnRunway && (flight.auxiliaryDeparture ? ++auxiliaryUsers : ++runwayUsers) > 1)) return false;
                 var state = flight.state;
+                if ((flight.helicopter && (padNode < 0 || !ValidHelicopterState(flight))) ||
+                    (!flight.helicopter && (state == FlightState.PadLanding || state == FlightState.PadTakeoff))) return false;
                 bool needsGate = state != FlightState.Holding && state != FlightState.Approaching;
                 bool outbound = state == FlightState.TaxiOut || state == FlightState.TakeoffQueued ||
-                    state == FlightState.TakingOff || (state == FlightState.Waiting && flight.outbound);
+                    state == FlightState.TakingOff || state == FlightState.PadTakeoff || (state == FlightState.Waiting && flight.outbound);
                 if (needsGate != (flight.gate != 0) || flight.outbound != outbound ||
                     (flight.InAir && (flight.node != -1 || flight.next != -1)) ||
                     (!needsGate && flight.route.Count != 0) ||
@@ -930,7 +978,8 @@ namespace AirportFlow
                 {
                     var assigned = gates[flight.gate];
                     if (!Compatible(flight, assigned) ||
-                        ((state == FlightState.Ready || state == FlightState.Servicing || state == FlightState.AtGate) && flight.node != assigned.node) ||
+                        (((!flight.InAir && flight.helicopter) || state == FlightState.Ready || state == FlightState.Servicing ||
+                            state == FlightState.AtGate) && flight.node != assigned.node) ||
                         (outbound && (assigned.owner == flight.id) != (flight.node == assigned.node))) return false;
                 }
                 if (!data.auxiliaryRunway && (flight.node == AuxEntry || flight.next == AuxEntry ||

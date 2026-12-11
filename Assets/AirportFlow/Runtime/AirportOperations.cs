@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace AirportFlow
 {
-    internal enum GateAssignmentBlock { None, Unavailable, WaitForHolding, InUse, TooSmall, Disconnected }
+    internal enum GateAssignmentBlock { None, Unavailable, WaitForHolding, InUse, TooSmall, WrongStandType, Disconnected }
     public sealed partial class AirportModel
     {
         private static readonly RewardOption[,] rewardRotation =
@@ -95,15 +95,14 @@ namespace AirportFlow
         {
             HoldingCount = 0;
             foreach (var flight in Data.flights)
-                if (flight.state == FlightState.Holding || flight.state == FlightState.LandingQueued) HoldingCount++;
+                if (!flight.helicopter && (flight.state == FlightState.Holding || flight.state == FlightState.LandingQueued)) HoldingCount++;
             foreach (var flight in Data.flights)
             {
-                if (HoldingCount >= HoldingCapacity) break;
-                if (!flight.OutsideHolding) continue;
+                if (!flight.OutsideHolding || (!flight.helicopter && HoldingCount >= HoldingCapacity)) continue;
                 flight.holdingEnteredAt = Data.time;
                 flight.approachAgeAtHolding = flight.age;
                 Transition(flight, FlightState.Holding);
-                HoldingCount++;
+                if (!flight.helicopter) HoldingCount++;
             }
         }
 
@@ -135,7 +134,7 @@ namespace AirportFlow
         }
 
         private static bool Compatible(Flight flight, Gate gate) =>
-            (!flight.medium || gate.medium) && (!flight.large || gate.large);
+            flight.helicopter == gate.helipad && (!flight.medium || gate.medium) && (!flight.large || gate.large);
 
         public bool CanAssign(Flight flight, Gate gate) => AssignmentBlock(flight, gate) == GateAssignmentBlock.None;
 
@@ -143,6 +142,7 @@ namespace AirportFlow
         {
             if (flight == null || gate == null) return GateAssignmentBlock.Unavailable;
             if (flight.state != FlightState.Holding) return GateAssignmentBlock.WaitForHolding;
+            if (flight.helicopter != gate.helipad) return GateAssignmentBlock.WrongStandType;
             if (gate.owner != 0) return GateAssignmentBlock.InUse;
             if (!Compatible(flight, gate)) return GateAssignmentBlock.TooSmall;
             return GateConnected(gate) ? GateAssignmentBlock.None : GateAssignmentBlock.Disconnected;
@@ -150,6 +150,9 @@ namespace AirportFlow
 
         private Gate PickGate(Flight flight, int mediumWaiting)
         {
+            if (flight.helicopter)
+                return Data.gates.Find(gate => gate.helipad && gate.owner == 0);
+
             bool protect = Data.gatePolicy == GatePolicy.ProtectMedium && !flight.medium;
             int freeMedium = 0;
             availableGates.Clear();
@@ -194,6 +197,7 @@ namespace AirportFlow
 
         private Bottleneck DiversionCause(Flight flight)
         {
+            if (flight.helicopter) return Bottleneck.Gates;
             if (flight.state == FlightState.LandingQueued)
                 return ExitBlockedFor(flight) ? Bottleneck.Taxiways : Bottleneck.Runway;
             if (flight.OutsideHolding) return Bottleneck.Holding;
@@ -206,17 +210,22 @@ namespace AirportFlow
         private void SampleBottlenecks()
         {
             Array.Clear(strain, 0, strain.Length);
-            bool freeGate = false, freeMediumGate = false, freeLargeGate = false;
+            bool freeGate = false, freeMediumGate = false, freeLargeGate = false, freePad = false;
             foreach (var gate in Data.gates)
             {
                 if (gate.owner != 0 || !GateConnected(gate)) continue;
+                if (gate.helipad)
+                {
+                    freePad = true;
+                    continue;
+                }
                 freeGate = true;
                 if (gate.medium) freeMediumGate = true;
-                if (gate.large) { freeLargeGate = true; break; }
+                if (gate.large) freeLargeGate = true;
             }
             foreach (var flight in Data.flights)
             {
-                if (flight.state == FlightState.LandingQueued || flight.state == FlightState.TakeoffQueued)
+                if (!flight.helicopter && (flight.state == FlightState.LandingQueued || flight.state == FlightState.TakeoffQueued))
                 {
                     if (flight.age >= 10f)
                     {
@@ -231,7 +240,7 @@ namespace AirportFlow
                 else if ((flight.state == FlightState.TaxiIn || flight.state == FlightState.TaxiOut) && flight.taxiSeconds > 23f)
                     strain[(int)Bottleneck.Taxiways] += .45f;
 
-                if (flight.state == FlightState.Holding && flight.age >= 8f && !(flight.large ? freeLargeGate : flight.medium ? freeMediumGate : freeGate))
+                if (flight.state == FlightState.Holding && flight.age >= 8f && !(flight.helicopter ? freePad : flight.large ? freeLargeGate : flight.medium ? freeMediumGate : freeGate))
                     strain[(int)Bottleneck.Gates] += .65f;
                 else if (flight.state == FlightState.Ready && flight.age >= 35f)
                     strain[(int)Bottleneck.Gates] += .6f;
