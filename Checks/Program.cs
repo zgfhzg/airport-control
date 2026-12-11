@@ -154,7 +154,7 @@ foreach (int stage in new[] { 1, 4, 8, 10 })
         savedStage.Data.score == airport.Data.score && savedStage.Data.campaignStage == stage,
         "a completed stage stops the clock and restores without awarding duplicate points");
 }
-Console.WriteLine("PASS selectable stages across six airports, legacy migration, unlocks, replay, restoration, and complete flight loops");
+Console.WriteLine("PASS selectable stages across nine airports, legacy migration, unlocks, replay, restoration, and complete flight loops");
 
 var geographicSpurTimes = new List<float>();
 foreach (var geographicSite in WorldAirports.Selectable)
@@ -186,7 +186,50 @@ foreach (var geographicSite in WorldAirports.Selectable)
 }
 Check(geographicSpurTimes.Max() - geographicSpurTimes.Min() > 2f && AirportGeography.For(AirportSite.Flat) == null,
     "airport geography changes actual taxi time while custom layouts retain the orthogonal grid");
-Console.WriteLine("PASS real runway anchoring, touch coordinate round trips, taxi-distance variation and playable opening at all six airports");
+Console.WriteLine("PASS real runway anchoring, touch coordinate round trips, taxi-distance variation and playable opening at all nine airports");
+
+Check(AirportGeography.For(AirportSite.SanFrancisco).RunwaysCross &&
+    !AirportGeography.For(AirportSite.HongKong).RunwaysCross && !AirportGeography.For(AirportSite.CharlesDeGaulle).RunwaysCross,
+    "the San Francisco runway tracks intersect and the other new airfields use parallel strips");
+var crossingAirfield = StartCampaignStage(45, AirportSite.SanFrancisco, 8);
+crossingAirfield.Data.nextSpawn = 1000f;
+crossingAirfield.Data.nextHelicopterAt = 1000f;
+Check(crossingAirfield.Assign(1, 1), "start the first San Francisco arrival");
+for (int i = 0; i < 2000 && crossingAirfield.FindFlight(1).state != FlightState.Ready; i++) crossingAirfield.Tick();
+Check(crossingAirfield.Depart(1, useAuxiliary: true), "send the San Francisco departure to the crossing runway");
+var crossingArrival = crossingAirfield.Spawn(false, true);
+bool sawIntersectingDeparture = false, sawWaitingArrival = false;
+for (int i = 0; i < 2400 && crossingAirfield.FindFlight(crossingArrival.id) != null; i++)
+{
+    if (crossingAirfield.RunwayFlight(true) != null && !sawIntersectingDeparture)
+    {
+        sawIntersectingDeparture = true;
+        Check(crossingAirfield.Assign(crossingArrival.id, 2), "queue a conflicting arrival during the crosswind departure");
+    }
+    if (crossingAirfield.RunwayFlight(true) != null && crossingArrival.state == FlightState.LandingQueued)
+        sawWaitingArrival = true;
+    Check(crossingAirfield.RunwayFlight(true) == null || crossingAirfield.RunwayFlight(false) == null,
+        "crossing strips never have simultaneous movements");
+    if (crossingArrival.state == FlightState.Ready) crossingAirfield.Depart(crossingArrival.id);
+    crossingAirfield.Tick();
+}
+Check(sawIntersectingDeparture && sawWaitingArrival && crossingAirfield.Data.flightsHandled == 2 && IsValidSave(crossingAirfield.Data),
+    "San Francisco holds the conflicting arrival and later services it without deadlock");
+Console.WriteLine("PASS San Francisco crossing-runway scheduling and parallel-map geometry");
+
+foreach (var newSite in WorldAirports.Selectable.Skip(WorldAirports.OriginalAirportCount))
+{
+    var hardOpening = StartCampaignStage(19, newSite, 8);
+    hardOpening.SetAutomation(true);
+    for (int i = 0; i < 18000 && !hardOpening.CampaignCleared && !hardOpening.Ended; i++)
+    {
+        if (hardOpening.Data.reward) hardOpening.ClaimReward(hardOpening.RewardChoices()[0]);
+        hardOpening.Tick();
+    }
+    Check(hardOpening.CampaignCleared, "the new airport's hard map completes with automatic dispatch: " + newSite +
+        " · " + hardOpening.Data.flightsHandled + " departures · " + hardOpening.Data.time + "s");
+}
+Console.WriteLine("PASS playable two-runway Hard stage at all three added airports");
 
 var normalWithoutPad = StartCampaignStage(21, AirportSite.Kansai, 7);
 normalWithoutPad.Data.nextSpawn = 1000f;
@@ -295,9 +338,9 @@ Check(beforeMission == JsonSerializer.Serialize(freeOperations.Data, contentOpti
     "mission traffic does not mutate another active airport");
 Console.WriteLine($"PASS Fukuoka mission: six departures in {finishTime:0}s, fixed replay, clean bonus, and gate bottleneck");
 
-Check(AirportMission.Selectable.Select(mission => mission.Site).SequenceEqual(WorldAirports.Selectable) &&
-    AirportMission.Selectable.Select(mission => mission.ProgressKey).Distinct().Count() == WorldAirports.Selectable.Length,
-    "every airport has a dedicated mission and its own completion key");
+Check(AirportMission.Selectable.Select(mission => mission.Site).SequenceEqual(WorldAirports.Selectable.Take(WorldAirports.OriginalAirportCount)) &&
+    AirportMission.Selectable.Select(mission => mission.ProgressKey).Distinct().Count() == AirportMission.Selectable.Length,
+    "the original six challenges and their completion keys remain in order");
 foreach (var scenario in AirportMission.Selectable.Where(mission => mission != fukuoka))
 {
     var operation = StartMission(scenario);
@@ -495,6 +538,13 @@ try
         recoveredEconomy.AirportAt(0).layout.extraTerminals == 1 && recoveredEconomy.AirportAt(0).layout.gates.Count == 3 &&
         OpenWorkshopLayout(NewWorkshopLayout(AirportSite.Kansai), recoveredEconomy.credits).Data.budget == economy.credits,
         "restarting restores the paid build and shares the same balance across airports");
+    var originalProfile = JsonSerializer.Deserialize<WorkshopEconomy>(JsonSerializer.Serialize(economy, contentOptions), contentOptions);
+    Array.Resize(ref originalProfile.clearedStages, WorldAirports.OriginalAirportCount);
+    Check(originalProfile.AddNewAirports() && !originalProfile.AddNewAirports() && originalProfile.IsValid() &&
+        originalProfile.credits == economy.credits && originalProfile.AirportAt(0).layout.gates.Count == 3 &&
+        originalProfile.Cleared(AirportSite.Haneda) == 8 && originalProfile.Cleared(AirportSite.SanFrancisco) == 0 &&
+        originalProfile.Cleared(AirportSite.HongKong) == 0 && originalProfile.Cleared(AirportSite.CharlesDeGaulle) == 0,
+        "six-airport saves extend to nine and retain the prior credits, installed facilities and stage progress");
     Check(!economy.StoreAirport(0, starter, economy.credits + 1, SaveEconomy), "a layout save cannot mint currency");
 }
 finally
@@ -1342,9 +1392,9 @@ Check(flat.Plan(Node(6,7),Node(6,5),plan) > 0 && island.Plan(Node(6,7),Node(6,5)
     "shoreline changes apron expansion");
 Check(!mountain.BuildableTerrain(Node(13,4)) && !city.BuildableTerrain(Node(12,4)) &&
     desert.FindGate(1).node != flat.FindGate(1).node, "ridge, town boundaries and desert taxi distances differ");
-Console.WriteLine("PASS twelve site variants start safely and terrain alters construction");
+Console.WriteLine("PASS fifteen site variants start safely and terrain alters construction");
 
-Check(WorldAirports.Selectable.Length == 6, "six named airports are directly selectable");
+Check(WorldAirports.Selectable.Length == 9, "nine named airports are directly selectable");
 var namedStarts = new HashSet<string>();
 foreach (var site in WorldAirports.Selectable)
 {
@@ -1367,7 +1417,7 @@ Check(new AirportModel(44, AirportSite.Incheon).BuildableTerrain(Node(6, 5)) &&
     !new AirportModel(44, AirportSite.Schiphol).BuildableTerrain(Node(13, 4)) &&
     !new AirportModel(44, AirportSite.Heathrow).BuildableTerrain(Node(11, 5)),
     "airport-specific boundaries constrain construction in different places");
-Console.WriteLine("PASS six distinct world layouts, named save restoration, and legacy identifiers");
+Console.WriteLine("PASS nine distinct world layouts, named save restoration, and legacy identifiers");
 
 var heavyAirport = new AirportModel(72);
 heavyAirport.Data.nextSpawn = 1000;

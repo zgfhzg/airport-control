@@ -21,6 +21,7 @@ namespace AirportFlow
         public RectTransform Markers { get; }
         private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot, homeCard, homeActions, difficultyChoices, stageChoices, missionChoices;
         private readonly Button continueGame, workshopTestButton;
+        private readonly RectTransform airportMission;
         private readonly InputField workshopNameField;
         private readonly Text currentRun, homeCredits;
         private readonly Image newGameGraphic;
@@ -284,19 +285,19 @@ namespace AirportFlow
             {
                 var site = WorldAirports.Selectable[i];
                 var profile = WorldAirports.Profile(site);
-                int column = i % 2, row = i / 2;
-                var box = Box(mapChoices, profile.Name, 24 + column * 291, -119 - row * 117, 281, 106, 0, 1);
+                int column = i % 3, row = i / 3;
+                var box = Box(mapChoices, profile.Name, 24 + column * 356, -119 - row * 117, 344, 106, 0, 1);
                 box.pivot = new Vector2(0, 1);
                 MakeButton(box, "", () => session.SelectAirport(site), false, out _);
                 Label(Box(box, "Airport code", 14, 17, 245, 22, 0, .5f), profile.Code, 15, TextAnchor.MiddleLeft, InkSoft, true);
-                Label(Box(box, "Airport name", 14, -12, 245, 31, 0, .5f), profile.Name, 22, TextAnchor.MiddleLeft, Ink, true);
+                Label(Box(box, "Airport name", 14, -12, 316, 31, 0, .5f), profile.Name, 22, TextAnchor.MiddleLeft, Ink, true);
                 airportProgress[i] = Label(Box(box, "Airport clears", -14, 17, 145, 22, 1, .5f),
                     "", 14, TextAnchor.MiddleRight, InkSoft, true);
             }
-            var customMap = Box(mapChoices, "Choose a custom airport", 315, -474, 281, 91, 0, 1);
+            var customMap = Box(mapChoices, "Choose a custom airport", 748, -474, 332, 91, 0, 1);
             customMap.pivot = new Vector2(0, 1);
             MakeButton(customMap, "MY AIRPORTS", () => session.OpenWorkshop(true), false, out _);
-            var cancelMap = Box(mapChoices, "Back from airport selection", 24, -474, 281, 91, 0, 1);
+            var cancelMap = Box(mapChoices, "Back from airport selection", 24, -474, 332, 91, 0, 1);
             cancelMap.pivot = new Vector2(0, 1);
             MakeButton(cancelMap, "BACK", session.ExitAirportSelection, false, out _);
             mapChoices.gameObject.SetActive(false);
@@ -322,7 +323,7 @@ namespace AirportFlow
             var difficultyBack = Box(difficultyChoices, "Back to airports", 24, -420, 319, 90, 0, 1);
             difficultyBack.pivot = new Vector2(0, 1);
             MakeButton(difficultyBack, "BACK", session.ReopenAirportPicker, false, out _);
-            var airportMission = Box(difficultyChoices, "Airport challenge", 777, -420, 319, 90, 0, 1);
+            airportMission = Box(difficultyChoices, "Airport challenge", 777, -420, 319, 90, 0, 1);
             airportMission.pivot = new Vector2(0, 1);
             MakeButton(airportMission, "AIRPORT CHALLENGE", session.OpenAirportMission, false, out _);
             difficultyChoices.gameObject.SetActive(false);
@@ -707,6 +708,8 @@ namespace AirportFlow
                 }
             }
             string advisory = model.EventAdvisory;
+            bool crossing = model.HasAuxiliaryRunway && model.Geography?.RunwaysCross == true;
+            if (crossing && advisory.Length == 0) advisory = "CROSSING RUNWAYS  ·  ONE MOVEMENT";
             Set(trafficLoad, model.Mission != null ? MissionTrafficForecast(model) : advisory.Length > 0 ? advisory :
                 "HOLD " + holding + "/" + model.HoldingCapacity +
                 "   RWY " + runwayQueue + "   TAXI " + taxiQueue + (model.ArrivalWave ? "   •   WAVE" : ""));
@@ -725,10 +728,12 @@ namespace AirportFlow
                 var usingAuxiliary = model.RunwayFlight(true);
                 Set(auxiliaryStatus, "RWY " + model.SecondaryRunwayLabel + "   •   " + (usingAuxiliary != null ? usingAuxiliary.Code :
                     !model.AuxiliaryRunwayLinked ? "LINK TAXIWAY" :
+                    crossing && model.RunwayOccupied ? "CROSSING IN USE" :
                     data.time < data.auxiliaryRunwayAvailableAt ? "SEPARATION" : "DEPARTURES"));
             }
             trafficLoad.transform.parent.gameObject.SetActive(model.Mission != null || session.Zoom > 1.05f || advisory.Length > 0 || model.ArrivalWave || model.CurrentBottleneck != Bottleneck.None);
             Set(runway, "RWY " + model.MainRunwayLabel + "   •   " + (usingRunway != null ? usingRunway.Code :
+                crossing && model.RunwayOccupied ? "CROSSING IN USE" :
                 data.time < data.runwayAvailableAt ? "SEPARATION" : model.RunwayExitBlocked ? "EXIT OCCUPIED" : "CLEAR"));
             toolCapsule.sizeDelta = new Vector2(model.GateToolsAvailable ? 473 : model.TaxiwayToolsAvailable ? 357 : 124, 112);
             var removeTool = (RectTransform)operations[(int)AirportSession.Tool.Remove].transform;
@@ -1139,6 +1144,7 @@ namespace AirportFlow
         private void PaintDifficultyPicker()
         {
             var airport = WorldAirports.Profile(session.NextSite);
+            airportMission.gameObject.SetActive(AirportMission.At(session.NextSite) != null);
             int cleared = session.ClearedStages(session.NextSite);
             modalCard.sizeDelta = new Vector2(1120, 538);
             Set(modalHeading, airport.Code + "  ·  " + airport.Name);
@@ -1329,7 +1335,7 @@ namespace AirportFlow
             }
             if (session.SitePicker)
             {
-                modalCard.sizeDelta = new Vector2(620, 590);
+                modalCard.sizeDelta = new Vector2(1104, 590);
                 Set(modalHeading, "Choose an airport");
                 Set(modalBody, "Tap an airport to choose a difficulty.");
                 for (int i = 0; i < WorldAirports.Selectable.Length; i++)
@@ -1354,8 +1360,8 @@ namespace AirportFlow
                 var airport = WorldAirports.Profile(session.NextSite);
                 bool endless = session.NextStage == 0;
                 Set(modalHeading, airport.Code + (endless ? "  ·  Endless" : "  ·  Stage " + session.NextStage));
-                string briefing = !endless && session.NextDifficulty == AirportDifficulty.Expert ?
-                    "Match S / M / L gates. Use H1 for helicopters." : session.SiteHint;
+                string briefing = !endless && session.NextDifficulty == AirportDifficulty.Expert && session.NextSite != AirportSite.SanFrancisco
+                    ? "Match S / M / L gates. Use H1 for helicopters." : session.SiteHint;
                 Set(modalBody, briefing + "\n" + AirportCampaign.Label(session.NextDifficulty) +
                     (endless ? "  ·  Grow the airport continuously" : "  ·  Complete " + AirportCampaign.FlightGoal(session.NextStage) + " departures") +
                     (session.CanContinue ? ". Starting replaces the current game." : ".") +

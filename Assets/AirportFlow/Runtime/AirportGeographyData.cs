@@ -3,7 +3,7 @@ namespace AirportFlow
 {
     internal sealed partial class AirportGeography
     {
-        internal static AirportGeography For(AirportSite site) => site switch
+        private static AirportGeography Create(AirportSite site) => site switch
         {
             AirportSite.Incheon => new AirportGeography("FieldGeoICN", "15L/33R", "34R", 447.152f,
                 new AirfieldPoint(12.1542f, 12.3000f), new AirfieldPoint(17.0878f, 5.4624f), new AirfieldPoint(12.4887f, 2.2371f), new AirfieldPoint(7.3435f, 9.5253f), new AirfieldPoint(13.6144f, 6.4815f)),
@@ -17,6 +17,12 @@ namespace AirportFlow
                 new AirfieldPoint(10.4034f, 3.6698f), new AirfieldPoint(10.6225f, 7.8646f), new AirfieldPoint(7.9204f, 7.4679f), new AirfieldPoint(8.1881f, 12.3000f), new AirfieldPoint(11.7548f, 5.1861f)),
             AirportSite.Heathrow => new AirportGeography("FieldGeoLHR", "27L/09R", "27R", 195.965f,
                 new AirfieldPoint(21.6442f, 5.0801f), new AirfieldPoint(2.9955f, 4.9797f), new AirfieldPoint(21.9344f, 12.3000f), new AirfieldPoint(2.0656f, 12.1916f), new AirfieldPoint(13.9911f, 7.7714f)),
+            AirportSite.SanFrancisco => new AirportGeography("FieldGeoSFO", "10L/28R", "01R", 235.073f,
+                new AirfieldPoint(5.2092f, 12.3000f), new AirfieldPoint(18.7908f, 5.1081f), new AirfieldPoint(9.8359f, 1.7000f), new AirfieldPoint(15.0577f, 11.6397f), new AirfieldPoint(8.5474f, 8.5905f)),
+            AirportSite.HongKong => new AirportGeography("FieldGeoHKG", "25L/07R", "25R", 378.755f,
+                new AirfieldPoint(18.7829f, 4.9972f), new AirfieldPoint(9.3265f, 1.7000f), new AirfieldPoint(14.0947f, 12.3000f), new AirfieldPoint(4.6247f, 9.0025f), new AirfieldPoint(15.0839f, 4.8413f)),
+            AirportSite.CharlesDeGaulle => new AirportGeography("FieldGeoCDG", "26R/08L", "27L", 354.546f,
+                new AirfieldPoint(21.9903f, 3.5496f), new AirfieldPoint(10.1731f, 2.5781f), new AirfieldPoint(13.7837f, 11.3596f), new AirfieldPoint(2.0097f, 10.3870f), new AirfieldPoint(12.4896f, 5.8396f)),
             _ => null
         };
     }

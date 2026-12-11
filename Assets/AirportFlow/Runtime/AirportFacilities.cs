@@ -126,6 +126,7 @@ namespace AirportFlow
                 if (flight.auxiliaryDeparture) auxWait += 6f;
                 else primaryWait += 6f;
             }
+            if (Geography?.RunwaysCross == true) primaryWait = auxWait = primaryWait + auxWait;
             if (primary && cost + primaryWait * speed <= auxDistance + auxWait * speed) return true;
 
             result.Clear();

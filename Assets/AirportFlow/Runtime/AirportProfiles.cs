@@ -24,10 +24,13 @@ namespace AirportFlow
 
     internal static class WorldAirports
     {
+        internal const int OriginalAirportCount = 6;
+        // Keep this order when appending airports: the workshop journal stores progress by index.
         internal static readonly AirportSite[] Selectable =
         {
             AirportSite.Incheon, AirportSite.Kansai, AirportSite.Fukuoka,
-            AirportSite.Haneda, AirportSite.Schiphol, AirportSite.Heathrow
+            AirportSite.Haneda, AirportSite.Schiphol, AirportSite.Heathrow,
+            AirportSite.SanFrancisco, AirportSite.HongKong, AirportSite.CharlesDeGaulle
         };
 
         internal static AirportProfile Profile(AirportSite site) => site switch
@@ -44,6 +47,12 @@ namespace AirportFlow
                 "Polder canal divides the apron. Plan around the drainage strip.", 6, 8, 4, 16, 5, 7, 10, 15),
             AirportSite.Heathrow => new AirportProfile("LHR", "London Heathrow",
                 "Separated gate zones feed an eastern bypass. Balance both ends.", 7, 7, 5, 18, 5, 8, 12, 18),
+            AirportSite.SanFrancisco => new AirportProfile("SFO", "San Francisco",
+                "Crossing runways share one safe movement window. Keep their queues balanced.", 7, 8, 5, 13, 6, 8, 6, 14),
+            AirportSite.HongKong => new AirportProfile("HKG", "Hong Kong",
+                "Three parallel runways frame a reclaimed island. Protect the narrow apron and north connector.", 7, 11, 6, 18, 5, 8, 11, 19),
+            AirportSite.CharlesDeGaulle => new AirportProfile("CDG", "Paris Charles de Gaulle",
+                "Two runway pairs bookend a long terminal field. Spread traffic between the apron approaches.", 6, 6, 4, 19, 4, 8, 7, 18),
             _ => default
         };
 
@@ -63,6 +72,9 @@ namespace AirportFlow
             AirportSite.Haneda => y >= 6 || (y >= 4 && x <= 18),
             AirportSite.Schiphol => !(x >= 12 && x <= 14 && y <= 4),
             AirportSite.Heathrow => !(x >= 10 && x <= 13 && y <= 5),
+            AirportSite.SanFrancisco => y >= 7 || (x >= 6 && x <= 20 && y >= 3),
+            AirportSite.HongKong => y >= 7 || (x >= 8 && x <= 20 && y >= 4),
+            AirportSite.CharlesDeGaulle => y >= 6 || (x >= 5 && x <= 20 && (y >= 4 || x <= 11 || x >= 16)),
             _ => true
         };
     }

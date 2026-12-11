@@ -5,7 +5,8 @@ namespace AirportFlow
     public enum AirportSite
     {
         Flat = 0, Island = 1, Mountain = 2, City = 3, Snow = 4, Desert = 5,
-        Incheon = 6, Kansai = 7, Fukuoka = 8, Haneda = 9, Schiphol = 10, Heathrow = 11
+        Incheon = 6, Kansai = 7, Fukuoka = 8, Haneda = 9, Schiphol = 10, Heathrow = 11,
+        SanFrancisco = 12, HongKong = 13, CharlesDeGaulle = 14
     }
     public enum AirportStage { Local, Regional, International, Hub }
     public enum AirportEvent { None, Rain, Fog, Inspection, PriorityArrival, DemandSurge, ServiceDelay }

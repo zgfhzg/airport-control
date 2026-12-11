@@ -662,10 +662,26 @@ namespace AirportFlow
             return flight.age + directional + urgency + (flight.InAir && flight.priorityRequest ? 36f : 0f) + Math.Max(0, flight.age - 24f) * 2f;
         }
 
-        private void ScheduleRunway(bool auxiliary)
+        private void ScheduleRunways()
         {
-            if (auxiliary ? !Data.auxiliaryRunway || auxiliaryRunwayOwner != 0 || Data.time < Data.auxiliaryRunwayAvailableAt :
-                InspectionActive || runwayOwner != 0 || Data.time < Data.runwayAvailableAt) return;
+            if (Data.auxiliaryRunway && Geography?.RunwaysCross == true)
+            {
+                if (RunwayOccupied || InspectionActive || Data.time < Math.Max(Data.runwayAvailableAt, Data.auxiliaryRunwayAvailableAt)) return;
+                var arrivalSide = PickRunwayFlight(false);
+                var departureSide = PickRunwayFlight(true);
+                bool useSecondary = departureSide != null && (arrivalSide == null || RunwayPriority(departureSide) > RunwayPriority(arrivalSide));
+                ClearRunwayFlight(useSecondary ? departureSide : arrivalSide, useSecondary);
+                return;
+            }
+
+            ClearRunwayFlight(PickRunwayFlight(false), false);
+            if (Data.auxiliaryRunway) ClearRunwayFlight(PickRunwayFlight(true), true);
+        }
+
+        private Flight PickRunwayFlight(bool auxiliary)
+        {
+            if (auxiliary ? auxiliaryRunwayOwner != 0 || Data.time < Data.auxiliaryRunwayAvailableAt :
+                InspectionActive || runwayOwner != 0 || Data.time < Data.runwayAvailableAt) return null;
             Flight winner = null;
             float priority = float.NegativeInfinity;
             foreach (var flight in Data.flights)
@@ -687,6 +703,11 @@ namespace AirportFlow
                 winner = flight;
                 priority = rank;
             }
+            return winner;
+        }
+
+        private void ClearRunwayFlight(Flight winner, bool auxiliary)
+        {
             if (winner == null) return;
             if (auxiliary) auxiliaryRunwayOwner = winner.id;
             else runwayOwner = winner.id;
@@ -867,11 +888,7 @@ namespace AirportFlow
             }
             ApplyOperatingStress(dt);
             Data.rating = Math.Max(0, Data.rating);
-            if (!Ended && !Data.reward && !MissionFinished && !WorkshopTrialFinished)
-            {
-                ScheduleRunway(false);
-                if (Data.auxiliaryRunway) ScheduleRunway(true);
-            }
+            if (!Ended && !Data.reward && !MissionFinished && !WorkshopTrialFinished) ScheduleRunways();
             if (Mission != null) RecordMissionWait(dt);
         }
 
@@ -1013,6 +1030,8 @@ namespace AirportFlow
                     return false;
                 flights.Add(flight.id, flight);
             }
+            if (runwayUsers > 0 && auxiliaryUsers > 0 && data.geographicMap && AirportGeography.For(data.site)?.RunwaysCross == true)
+                return false;
             foreach (var gate in data.gates)
                 if (gate.owner != 0 && (!flights.TryGetValue(gate.owner, out var flight) || flight.gate != gate.id)) return false;
             return true;

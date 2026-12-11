@@ -29,6 +29,13 @@ namespace AirportFlow
             _ => 25
         };
 
+        internal bool AddNewAirports()
+        {
+            if (clearedStages?.Length != WorldAirports.OriginalAirportCount || version != 1) return false;
+            Array.Resize(ref clearedStages, WorldAirports.Selectable.Length);
+            return true;
+        }
+
         internal int Cleared(AirportSite site)
         {
             int index = Array.IndexOf(WorldAirports.Selectable, site);

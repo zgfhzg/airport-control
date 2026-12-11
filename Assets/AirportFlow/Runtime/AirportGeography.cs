@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace AirportFlow
 {
@@ -19,9 +20,20 @@ namespace AirportFlow
     internal sealed partial class AirportGeography
     {
         internal readonly string Field, MainLabel, AuxLabel;
+        internal readonly bool RunwaysCross;
         internal readonly AirfieldPoint MainStart, MainEnd, AuxStart, AuxEnd;
         private readonly AirfieldPoint[] positions = new AirfieldPoint[AirportModel.Columns * AirportModel.Rows];
         private readonly float metresPerUnit;
+        private static readonly Dictionary<AirportSite, AirportGeography> maps = CreateMaps();
+
+        private static Dictionary<AirportSite, AirportGeography> CreateMaps()
+        {
+            var values = new Dictionary<AirportSite, AirportGeography>(WorldAirports.Selectable.Length);
+            foreach (var site in WorldAirports.Selectable) values.Add(site, Create(site));
+            return values;
+        }
+
+        internal static AirportGeography For(AirportSite site) => maps.TryGetValue(site, out var map) ? map : null;
 
         private AirportGeography(string field, string main, string auxiliary, float metresPerUnit,
             AirfieldPoint mainStart, AirfieldPoint mainEnd, AirfieldPoint auxStart, AirfieldPoint auxEnd, AirfieldPoint apron)
@@ -33,6 +45,8 @@ namespace AirportFlow
             MainEnd = mainEnd;
             AuxStart = auxStart;
             AuxEnd = auxEnd;
+            RunwaysCross = OppositeSides(mainStart, mainEnd, auxStart, auxEnd) &&
+                OppositeSides(auxStart, auxEnd, mainStart, mainEnd);
             this.metresPerUnit = metresPerUnit;
             float dx = MainEnd.X - MainStart.X, dy = MainEnd.Y - MainStart.Y;
             float length = (float)Math.Sqrt(MainStart.DistanceSquared(MainEnd));
@@ -52,6 +66,14 @@ namespace AirportFlow
             var junction = positions[AirportModel.Node(accessColumn, 7)];
             for (int y = 1; y < 7; y++)
                 positions[AirportModel.Node(accessColumn, y)] = AirfieldPoint.Lerp(AuxStart, junction, (y - 1) / 6f);
+        }
+
+        private static bool OppositeSides(AirfieldPoint start, AirfieldPoint end, AirfieldPoint first, AirfieldPoint second)
+        {
+            float dx = end.X - start.X, dy = end.Y - start.Y;
+            float a = dx * (first.Y - start.Y) - dy * (first.X - start.X);
+            float b = dx * (second.Y - start.Y) - dy * (second.X - start.X);
+            return (a < 0 && b > 0) || (a > 0 && b < 0);
         }
 
         internal AirfieldPoint At(int node) => positions[node];

@@ -855,15 +855,18 @@ namespace AirportFlow
         private void LoadWorkshopAirports(string directory)
         {
             workshopJournal = new SessionJournal(System.IO.Path.Combine(directory, "workshop-economy"));
+            bool migrated = false;
             bool hasProfile = workshopJournal.Load(json =>
             {
                 var profile = ReadWorkshopJson<WorkshopEconomy>(json);
-                if (profile == null || !profile.IsValid()) return false;
+                if (profile == null) return false;
+                bool addedAirports = profile.AddNewAirports();
+                if (!profile.IsValid()) return false;
+                migrated = addedAirports;
                 workshopEconomy = profile;
                 return true;
             }) != null;
 
-            bool migrated = false;
             foreach (var site in WorldAirports.Selectable)
             {
                 int cleared = AirportCampaign.ClearCount(PlayerPrefs.GetInt(AirportCampaign.ProgressKey(site), 0),

@@ -30,7 +30,7 @@ namespace AirportFlow.Editor
                 "AircraftShadow", "RunwayHold", "RunwayAux", "TerminalAnnex", "IconPlay", "IconPause", "IconTaxiway", "IconInspect", "IconGate", "IconRemove",
                 "IconMenu", "IconFlight", "Progress00", "Progress16"})
                 Check(Resources.Load<Sprite>("AirportFlow/" + asset), "Imported coastal sprite: " + asset);
-            foreach (string code in new[] { "ICN", "KIX", "FUK", "HND", "AMS", "LHR" })
+            foreach (string code in new[] { "ICN", "KIX", "FUK", "HND", "AMS", "LHR", "SFO", "HKG", "CDG" })
                 Check(Resources.Load<Sprite>("AirportFlow/FieldGeo" + code), "Imported geographic airport: " + code);
             var appIcon = AssetDatabase.LoadAssetAtPath<Texture2D>(AirportFlowSetup.Root + "/Art/AppIcon.png");
             var launchMark = AssetDatabase.LoadAssetAtPath<Texture2D>(AirportFlowSetup.Root + "/Art/LaunchMark.png");
