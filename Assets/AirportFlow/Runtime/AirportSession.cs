@@ -60,8 +60,10 @@ namespace AirportFlow
         internal bool Modal => Home || PauseMenu || Menu || Model.Ended || Model.MissionFinished || Model.CampaignCleared || Model.WorkshopTrialFinished || Model.Data.reward;
         internal float Zoom => fittedSize / airportCamera.orthographicSize;
         internal bool HasDraft => draftTool.HasValue;
-        internal string DraftLabel => draftTool == Tool.Remove ? (draftGateRemoval ? "Remove selected gate?" : "Remove selected taxiway?") :
-            draftTool == Tool.Gate ? "Install gate · " + draftCost : "Connect taxiway · " + draftCost;
+        internal string DraftLabel => draftTool == Tool.Remove
+            ? (draftGateRemoval ? "Remove gate" : "Remove taxiway") + (Model.WorkshopDesign ? " · No refund" : "?")
+            : (draftTool == Tool.Gate ? "Install gate · " : "Connect taxiway · ") + draftCost +
+                (Model.WorkshopDesign ? " credits" : "");
 
         private static AirportSession activeSession;
         private const string SaveKey = "airport-flow.session.v1";
@@ -90,14 +92,16 @@ namespace AirportFlow
         private AirportModel operationBeforeMission;
         private bool missionFromAirport, draftGateRemoval, workshopFromMap;
         private AirportModel operationBeforeWorkshop;
-        private readonly AirportBlueprint[] workshopAirports = new AirportBlueprint[AirportBlueprint.SlotCount];
-        private readonly SessionJournal[] workshopJournals = new SessionJournal[AirportBlueprint.SlotCount];
+        private WorkshopEconomy workshopEconomy = new WorkshopEconomy();
+        private SessionJournal workshopJournal;
+        internal int BuildCredits => workshopEconomy.credits;
+        internal int StageCreditAward { get; private set; }
         private int workshopSlot;
         internal WorkshopPage WorkshopScreen { get; private set; }
-        internal string WorkshopName => workshopAirports[workshopSlot]?.name ?? "";
+        internal string WorkshopName => WorkshopAt(workshopSlot)?.name ?? "";
         internal string WorkshopMessage { get; private set; }
         internal WorkshopResult PreviousWorkshopRun { get; private set; }
-        internal AirportBlueprint WorkshopAt(int slot) => workshopAirports[slot];
+        internal AirportBlueprint WorkshopAt(int slot) => workshopEconomy.AirportAt(slot);
         private EventSystem eventSystem;
         private PointerEventData pointerData;
         private float nextHud, nextPreferenceFlush, fittedSize;
@@ -260,7 +264,7 @@ namespace AirportFlow
                     {
                         hud.ShowStageClear(stage + 1, currentStage);
                     }
-                    if (Model.CampaignCleared) RecordStageClear();
+                    if (Model.CampaignCleared) SaveStageClear();
                     if (Model.MissionCleared && !MissionClearedBefore(Model.Mission))
                     {
                         PlayerPrefs.SetInt(Model.Mission.ProgressKey, 1);
@@ -576,7 +580,8 @@ namespace AirportFlow
             {
                 int node = Snap(world);
                 if (Model.CanBuildGate(node, MediumGate, LargeGate)) StageDraft(Tool.Gate, node, -1, Model.GateCost(MediumGate, LargeGate));
-                else Feedback(false, "", "Choose a connected, affordable gate endpoint.");
+                else Feedback(false, "", Model.WorkshopDesign && Model.Data.budget < Model.GateCost(MediumGate, LargeGate) ?
+                    "Not enough build credits. Clear a new stage to earn more." : "Choose a connected, affordable gate endpoint.");
             }
             if (Mode == Tool.Remove && !moved)
             {
@@ -653,8 +658,8 @@ namespace AirportFlow
                     break;
             }
             CancelDraft();
-            if (accepted && Model.WorkshopDesign) SaveWorkshopLayout();
-            Feedback(accepted, "Airfield updated.", "The route, occupancy, or cost changed. Try again.", 1);
+            if (accepted && Model.WorkshopDesign) accepted = SaveWorkshopLayout();
+            Feedback(accepted, "Airfield updated.", WorkshopFailure("The route, occupancy, or cost changed. Try again."), 1);
             hud.Refresh();
         }
 
@@ -772,8 +777,8 @@ namespace AirportFlow
                 return;
             }
             bool updated = Model.EditTaxiway(SelectedEdge, direction);
-            if (updated && Model.WorkshopDesign) SaveWorkshopLayout();
-            Feedback(updated, "Taxiway updated.", "This taxiway is in use or required for a departure.");
+            if (updated && Model.WorkshopDesign) updated = SaveWorkshopLayout();
+            Feedback(updated, "Taxiway updated.", WorkshopFailure("This taxiway is in use or required for a departure."));
             hud.Refresh();
         }
 
@@ -821,11 +826,6 @@ namespace AirportFlow
         {
             if (Model.IsWorkshop)
             {
-                if (Model.WorkshopDesign && !SaveWorkshopLayout())
-                {
-                    hud.Refresh();
-                    return;
-                }
                 SwitchOperation(operationBeforeWorkshop, startPaused: true);
                 operationBeforeWorkshop = null;
             }
@@ -845,25 +845,52 @@ namespace AirportFlow
 
         private void LoadWorkshopAirports(string directory)
         {
-            for (int i = 0; i < workshopAirports.Length; i++)
+            workshopJournal = new SessionJournal(System.IO.Path.Combine(directory, "workshop-economy"));
+            bool hasProfile = workshopJournal.Load(json =>
             {
-                var journal = new SessionJournal(System.IO.Path.Combine(directory, "workshop-" + i));
-                workshopJournals[i] = journal;
-                AirportBlueprint blueprint = null;
-                journal.Load(json =>
-                {
-                    try
-                    {
-                        var parsed = JsonUtility.FromJson<AirportBlueprint>(json);
-                        if (parsed == null || !parsed.IsValid()) return false;
-                        blueprint = parsed;
-                        return true;
-                    }
-                    catch (ArgumentException) { return false; }
-                });
-                workshopAirports[i] = blueprint;
+                var profile = ReadWorkshopJson<WorkshopEconomy>(json);
+                if (profile == null || !profile.IsValid()) return false;
+                workshopEconomy = profile;
+                return true;
+            }) != null;
+
+            bool migrated = false;
+            foreach (var site in WorldAirports.Selectable)
+            {
+                int cleared = AirportCampaign.ClearCount(PlayerPrefs.GetInt(AirportCampaign.ProgressKey(site), 0),
+                    PlayerPrefs.GetInt(AirportCampaign.LegacyProgressKey(site), 0));
+                migrated |= workshopEconomy.ImportProgress(site, cleared);
             }
+            if (!hasProfile)
+            {
+                for (int i = 0; i < AirportBlueprint.SlotCount; i++)
+                {
+                    var legacy = new SessionJournal(System.IO.Path.Combine(directory, "workshop-" + i));
+                    AirportBlueprint recovered = null;
+                    legacy.Load(json =>
+                    {
+                        var blueprint = ReadWorkshopJson<AirportBlueprint>(json);
+                        if (blueprint == null || !blueprint.IsValid()) return false;
+                        blueprint.layout.budget = 0;
+                        recovered = blueprint;
+                        return true;
+                    });
+                    if (recovered == null) continue;
+                    workshopEconomy.slots[i] = new WorkshopSlot { occupied = true, airport = recovered };
+                    migrated = true;
+                }
+            }
+            if (migrated) PersistWorkshop();
         }
+
+        private static T ReadWorkshopJson<T>(string json) where T : class
+        {
+            try { return JsonUtility.FromJson<T>(json); }
+            catch (ArgumentException) { return null; }
+        }
+
+        private bool PersistWorkshop() =>
+            workshopEconomy.IsValid() && workshopJournal.Store(JsonUtility.ToJson(workshopEconomy));
 
         internal void OpenWorkshop(bool fromMap)
         {
@@ -889,9 +916,9 @@ namespace AirportFlow
 
         internal void SelectWorkshopSlot(int slot)
         {
-            if (WorkshopScreen != WorkshopPage.Airports || slot < 0 || slot >= workshopAirports.Length) return;
+            if (WorkshopScreen != WorkshopPage.Airports || slot < 0 || slot >= AirportBlueprint.SlotCount) return;
             workshopSlot = slot;
-            if (workshopAirports[slot] == null)
+            if (WorkshopAt(slot) == null)
             {
                 WorkshopScreen = WorkshopPage.Create;
                 hud.ResetWorkshopName();
@@ -903,22 +930,21 @@ namespace AirportFlow
 
         internal void CreateWorkshopAirport(string name, AirportSite site)
         {
-            if (WorkshopScreen != WorkshopPage.Create || workshopAirports[workshopSlot] != null) return;
+            if (WorkshopScreen != WorkshopPage.Create || WorkshopAt(workshopSlot) != null) return;
             var blueprint = new AirportBlueprint
             {
                 name = AirportBlueprint.NameOrDefault(name, workshopSlot),
                 layout = AirportModel.NewWorkshopLayout(site)
             };
             blueprint.InitializeResults();
-            workshopAirports[workshopSlot] = blueprint;
-            StoreWorkshop();
-            OpenWorkshopDesign();
+            if (StoreWorkshop(blueprint, BuildCredits)) OpenWorkshopDesign();
+            else hud.Refresh();
         }
 
         private void OpenWorkshopDesign()
         {
             if (!Model.IsWorkshop) operationBeforeWorkshop = Model;
-            SwitchOperation(AirportModel.OpenWorkshopLayout(workshopAirports[workshopSlot].layout), startPaused: true);
+            SwitchOperation(AirportModel.OpenWorkshopLayout(WorkshopAt(workshopSlot).layout, BuildCredits), startPaused: true);
             CanAutoStart = false;
             hud.Refresh();
         }
@@ -935,17 +961,23 @@ namespace AirportFlow
 
         private bool SaveWorkshopLayout()
         {
-            workshopAirports[workshopSlot].layout = Model.SnapshotWorkshopLayout();
-            return StoreWorkshop();
+            var previous = WorkshopAt(workshopSlot);
+            if (StoreWorkshop(previous.WithLayout(Model.SnapshotWorkshopLayout()), Model.Data.budget)) return true;
+
+            Model.RestoreWorkshopLayout(previous.layout, BuildCredits);
+            SelectedGate = 0;
+            SelectedEdge = -1;
+            return false;
         }
 
-        private bool StoreWorkshop()
+        private bool StoreWorkshop(AirportBlueprint blueprint, int remainingCredits)
         {
-            var blueprint = workshopAirports[workshopSlot];
-            bool ok = blueprint.IsValid() && workshopJournals[workshopSlot].Store(JsonUtility.ToJson(blueprint));
-            WorkshopMessage = ok ? null : "Local save failed. Open Menu to retry.";
+            bool ok = workshopEconomy.StoreAirport(workshopSlot, blueprint, remainingCredits, PersistWorkshop);
+            WorkshopMessage = ok ? null : "Local save failed. Try again.";
             return ok;
         }
+
+        private string WorkshopFailure(string fallback) => Model.WorkshopDesign ? WorkshopMessage ?? fallback : fallback;
 
         internal void ChooseWorkshopSchedules()
         {
@@ -960,12 +992,11 @@ namespace AirportFlow
         internal void StartWorkshopTrial(int index)
         {
             if (WorkshopScreen != WorkshopPage.Schedules || index < 0 || index >= WorkshopSchedule.All.Length) return;
-            if (Model.WorkshopDesign && !SaveWorkshopLayout()) { hud.Refresh(); return; }
-            var layout = workshopAirports[workshopSlot].layout;
+            var layout = WorkshopAt(workshopSlot).layout;
             var design = Model.WorkshopDesign ? Model : AirportModel.OpenWorkshopLayout(layout);
             var trial = AirportModel.StartWorkshopTrial(design, WorkshopSchedule.All[index]);
             if (trial == null) return;
-            PreviousWorkshopRun = workshopAirports[workshopSlot].previousRuns[index];
+            PreviousWorkshopRun = WorkshopAt(workshopSlot).previousRuns[index];
             SwitchOperation(trial, startPaused: false);
             Sound?.RequestAudio();
             hud.Refresh();
@@ -976,8 +1007,7 @@ namespace AirportFlow
             var result = Model.ReadWorkshopResult();
             if (!result.recorded) return;
             int index = Array.IndexOf(WorkshopSchedule.All, Model.WorkshopTraffic);
-            workshopAirports[workshopSlot].previousRuns[index] = result;
-            StoreWorkshop();
+            StoreWorkshop(WorkshopAt(workshopSlot).WithResult(index, result), BuildCredits);
         }
 
         internal void EditWorkshopLayout()
@@ -1046,17 +1076,15 @@ namespace AirportFlow
             hud.Refresh();
         }
 
-        internal int ClearedStages(AirportSite site) => AirportCampaign.ClearCount(
-            PlayerPrefs.GetInt(AirportCampaign.ProgressKey(site), 0),
-            PlayerPrefs.GetInt(AirportCampaign.LegacyProgressKey(site), 0));
+        internal int ClearedStages(AirportSite site) => workshopEconomy.Cleared(site);
 
-        private void RecordStageClear()
+        private void SaveStageClear() => StageCreditAward = workshopEconomy.RecordClear(Model, PersistWorkshop);
+
+        internal void RetryStageReward()
         {
-            int previous = ClearedStages(Model.Data.site);
-            int cleared = AirportCampaign.RecordClear(previous, Model);
-            if (cleared <= previous) return;
-            PlayerPrefs.SetInt(AirportCampaign.ProgressKey(Model.Data.site), cleared);
-            PlayerPrefs.Save();
+            if (!Model.CampaignCleared || StageCreditAward >= 0) return;
+            SaveStageClear();
+            hud.Refresh();
         }
 
         internal void SelectDifficulty(AirportDifficulty difficulty)
@@ -1189,8 +1217,8 @@ namespace AirportFlow
             var facility = PendingFacility.Value;
             PendingFacility = null;
             bool built = Model.BuildFacility(facility);
-            if (built && Model.WorkshopDesign) SaveWorkshopLayout();
-            Feedback(built, "Facility opened.", "This facility cannot be built yet.", 1);
+            if (built && Model.WorkshopDesign) built = SaveWorkshopLayout();
+            Feedback(built, "Facility opened.", WorkshopFailure("This facility cannot be built yet."), 1);
             hud.Refresh();
         }
 
@@ -1307,6 +1335,7 @@ namespace AirportFlow
             recordThreshold = Best;
             Model.Cue -= OnCue;
             Model = next;
+            StageCreditAward = 0;
             Model.LiveContent = ContentUpdates.Current;
             Model.Cue += OnCue;
             Sound.ResetMood();

@@ -7,7 +7,7 @@ namespace AirportFlow
     [Serializable]
     internal sealed class AirportBlueprint
     {
-        internal const int SlotCount = 3, NameLimit = 24, BuildBudget = 64;
+        internal const int SlotCount = 3, NameLimit = 24;
         public int version = 1;
         public string name;
         public AirportData layout;
@@ -24,12 +24,22 @@ namespace AirportFlow
         {
             if (version != 1 || string.IsNullOrWhiteSpace(name) || name.Length > NameLimit ||
                 !AirportModel.IsValidSave(layout) || (layout.site != AirportSite.Flat && layout.site != AirportSite.Kansai) ||
-                layout.budget > BuildBudget || layout.campaignStage != 0 || layout.auxiliaryRunway || layout.flights.Count != 0 ||
+                layout.campaignStage != 0 || layout.auxiliaryRunway || layout.flights.Count != 0 ||
                 layout.gates.Exists(gate => gate.owner != 0) ||
                 previousRuns == null || previousRuns.Length != WorkshopSchedule.All.Length) return false;
             foreach (var run in previousRuns)
                 if (run == null || !run.IsValid()) return false;
             return true;
+        }
+
+        internal AirportBlueprint WithLayout(AirportData updated) =>
+            new AirportBlueprint { name = name, layout = updated, previousRuns = previousRuns };
+
+        internal AirportBlueprint WithResult(int index, WorkshopResult result)
+        {
+            var runs = (WorkshopResult[])previousRuns.Clone();
+            runs[index] = result;
+            return new AirportBlueprint { name = name, layout = layout, previousRuns = runs };
         }
 
         internal void InitializeResults()
@@ -86,12 +96,26 @@ namespace AirportFlow
         {
             if (site != AirportSite.Flat && site != AirportSite.Kansai) throw new ArgumentOutOfRangeException(nameof(site));
             var data = NewAirport(42, site, AirportDifficulty.Standard);
-            data.budget = AirportBlueprint.BuildBudget;
+            data.budget = 0;
             return data;
         }
 
-        internal static AirportModel OpenWorkshopLayout(AirportData layout) =>
-            new AirportModel(CopyWorkshopLayout(layout)) { WorkshopDesign = true };
+        internal static AirportModel OpenWorkshopLayout(AirportData layout, int credits = 0)
+        {
+            var copy = CopyWorkshopLayout(layout);
+            copy.budget = credits;
+            return new AirportModel(copy) { WorkshopDesign = true };
+        }
+
+        internal void RestoreWorkshopLayout(AirportData layout, int credits)
+        {
+            var copy = CopyWorkshopLayout(layout);
+            Data.taxiways = copy.taxiways;
+            Data.gates = copy.gates;
+            Data.extraTerminals = copy.extraTerminals;
+            Data.budget = credits;
+            IndexLayout();
+        }
 
         internal static AirportModel StartWorkshopTrial(AirportModel design, WorkshopSchedule schedule)
         {
@@ -108,7 +132,7 @@ namespace AirportFlow
         {
             var copy = new AirportData
             {
-                site = layout.site, random = 42, budget = layout.budget, extraTerminals = layout.extraTerminals,
+                site = layout.site, random = 42, budget = 0, extraTerminals = layout.extraTerminals,
                 stage = AirportStage.International, policy = layout.policy, gatePolicy = layout.gatePolicy
             };
             foreach (var edge in layout.taxiways)
@@ -141,7 +165,6 @@ namespace AirportFlow
         {
             var gate = FindGate(id);
             if (!WorkshopDesign || gate == null || Data.gates.Count <= 2) return false;
-            Data.budget = Math.Min(AirportBlueprint.BuildBudget, Data.budget + GateCost(gate.medium, gate.large));
             Data.gates.Remove(gate);
             for (int i = 0; i < Data.gates.Count; i++) Data.gates[i].id = i + 1;
             IndexLayout();

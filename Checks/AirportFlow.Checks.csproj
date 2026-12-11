@@ -10,6 +10,7 @@
     <Compile Include="../Assets/AirportFlow/Runtime/AirportModel.cs" Link="AirportModel.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportMissions.cs" Link="AirportMissions.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportHelicopters.cs" Link="AirportHelicopters.cs" />
+    <Compile Include="../Assets/AirportFlow/Runtime/WorkshopEconomy.cs" Link="WorkshopEconomy.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportWorkshop.cs" Link="AirportWorkshop.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportCampaign.cs" Link="AirportCampaign.cs" />
     <Compile Include="../Assets/AirportFlow/Runtime/AirportBalance.cs" Link="AirportBalance.cs" />

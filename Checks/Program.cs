@@ -338,7 +338,7 @@ static void DispatchChallenge(AirportModel operation, bool protectMedium)
 
 foreach (var terrain in new[] { AirportSite.Flat, AirportSite.Kansai })
 {
-    var design = OpenWorkshopLayout(NewWorkshopLayout(terrain));
+    var design = OpenWorkshopLayout(NewWorkshopLayout(terrain), 64);
     Check(design.WorkshopReady && design.Data.flights.Count == 0 && !design.RemoveWorkshopGate(1),
         "both workshop sites have a usable two-gate starter layout");
     Advance(design, 10);
@@ -369,7 +369,7 @@ foreach (var terrain in new[] { AirportSite.Flat, AirportSite.Kansai })
         Check(firstTrial.Data.nextId == second.Data.nextId && report.departures == repeat.departures &&
             report.diversions == repeat.diversions && report.taxiWait == repeat.taxiWait,
             "replaying a fixed schedule yields identical results under automatic dispatch");
-        Check(!firstTrial.Data.reward && firstTrial.Data.budget == design.Data.budget && !firstTrial.GateToolsAvailable && !firstTrial.TaxiwayToolsAvailable &&
+        Check(!firstTrial.Data.reward && firstTrial.Data.budget == 0 && !firstTrial.GateToolsAvailable && !firstTrial.TaxiwayToolsAvailable &&
             design.Data.flights.Count == 0 && design.Data.time == 0, "a trial never changes the layout or grants campaign rewards");
         if (schedule == WorkshopSchedule.All[2])
             Check(startingTraffic.departures != report.departures || startingTraffic.taxiWait != report.taxiWait,
@@ -386,8 +386,10 @@ foreach (var terrain in new[] { AirportSite.Flat, AirportSite.Kansai })
     Check(savedBlueprint.IsValid() && savedBlueprint.previousRuns[0].recorded && !savedBlueprint.previousRuns[1].recorded &&
         savedBlueprint.layout.gates.Count == 3 && savedBlueprint.layout.extraTerminals == 1,
         "the slot can restore its plan and stores trial statistics separately per schedule");
+    int beforeRemoval = design.Data.budget;
     Check(design.RemoveWorkshopGate(3) && blueprint.layout.gates.Count == 3 && design.Data.gates.Count == 2 &&
-        IsValidSave(design.Data), "removing a gate refunds it and doesn't mutate the saved snapshot");
+        design.Data.budget == beforeRemoval && IsValidSave(design.Data),
+        "removing a gate neither creates credits nor mutates the saved snapshot");
     savedBlueprint.version++;
     Check(!savedBlueprint.IsValid(), "incompatible blueprint revisions are ignored");
 }
@@ -404,6 +406,70 @@ static AirportModel RunWorkshop(AirportModel design, WorkshopSchedule schedule)
     Check(trial.WorkshopTrialFinished && trial.Data.flightsHandled > 0, "the trial stops and processes real aircraft");
     return trial;
 }
+
+var economy = new WorkshopEconomy();
+var moneyAirport = StartCampaignStage(31, AirportSite.Incheon, 1);
+Check(economy.RecordClear(moneyAirport, () => true) == 0 &&
+    economy.RecordClear(StartMission(AirportMission.Fukuoka), () => true) == 0, "only cleared numbered stages pay credits");
+var journalFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "airport-credit-test-" + Guid.NewGuid());
+try
+{
+    var journal = new SessionJournal(journalFolder);
+    bool SaveEconomy() => economy.IsValid() && journal.Store(JsonSerializer.Serialize(economy, contentOptions));
+    var starter = new AirportBlueprint { name = "Seoul Field", layout = NewWorkshopLayout(AirportSite.Flat) };
+    starter.InitializeResults();
+    Check(economy.StoreAirport(0, starter, economy.credits, SaveEconomy) && economy.credits == 0,
+        "starter facilities are free and creation does not mint credits");
+    var walletDesign = OpenWorkshopLayout(starter.layout, economy.credits);
+    var layoutRoute = new List<int>();
+    int price = walletDesign.Plan(Node(18, 7), Node(18, 5), layoutRoute);
+    Check(price > 0 && !walletDesign.BuildTaxiway(layoutRoute, price), "purchases are blocked without earned credits");
+    for (int i = 0; i < 6000 && !moneyAirport.CampaignCleared; i++)
+    {
+        Dispatch(moneyAirport);
+        moneyAirport.Tick();
+    }
+    Check(moneyAirport.CampaignCleared && economy.RecordClear(moneyAirport, () => false) == -1 &&
+        economy.credits == 0 && economy.Cleared(AirportSite.Incheon) == 0,
+        "failed storage rolls back the unlock and reward as one operation");
+    Check(economy.RecordClear(moneyAirport, SaveEconomy) == 12 && economy.RecordClear(moneyAirport, SaveEconomy) == 0 &&
+        economy.credits == 12 && economy.Cleared(AirportSite.Incheon) == 1 && economy.Cleared(AirportSite.Haneda) == 0,
+        "a first clear earns a single per-airport stage award and retry after storage failure cannot duplicate it");
+    Check(economy.ImportProgress(AirportSite.Haneda, 8) && !economy.ImportProgress(AirportSite.Haneda, 8) &&
+        economy.credits == 12 + 4 * 12 + 3 * 18 + 25, "legacy progress grants each tier once");
+
+    int originalCredits = economy.credits;
+    walletDesign = OpenWorkshopLayout(starter.layout, originalCredits);
+    Check(walletDesign.BuildTaxiway(layoutRoute, price) && walletDesign.BuildGate(Node(18, 5), false) &&
+        walletDesign.BuildFacility(AirportFacility.TerminalB), "credits pay for taxiways, gates and terminals");
+    var purchased = starter.WithLayout(walletDesign.SnapshotWorkshopLayout());
+    Check(!economy.StoreAirport(0, purchased, walletDesign.Data.budget, () => false) &&
+        economy.AirportAt(0).layout.gates.Count == 2 && economy.credits == originalCredits,
+        "a failed save keeps both the old airfield and the old balance");
+    Check(economy.StoreAirport(0, purchased, walletDesign.Data.budget, SaveEconomy) &&
+        economy.credits == originalCredits - price - walletDesign.GateCost(false) - AirportModel.FacilityCost(AirportFacility.TerminalB),
+        "a successful purchase saves the exact charge and the facility together");
+
+    var recoveredJournal = new SessionJournal(journalFolder);
+    WorkshopEconomy recoveredEconomy = null;
+    recoveredJournal.Load(json =>
+    {
+        var profile = JsonSerializer.Deserialize<WorkshopEconomy>(json, contentOptions);
+        if (!profile.IsValid()) return false;
+        recoveredEconomy = profile;
+        return true;
+    });
+    Check(recoveredEconomy != null && recoveredEconomy.credits == economy.credits &&
+        recoveredEconomy.AirportAt(0).layout.extraTerminals == 1 && recoveredEconomy.AirportAt(0).layout.gates.Count == 3 &&
+        OpenWorkshopLayout(NewWorkshopLayout(AirportSite.Kansai), recoveredEconomy.credits).Data.budget == economy.credits,
+        "restarting restores the paid build and shares the same balance across airports");
+    Check(!economy.StoreAirport(0, starter, economy.credits + 1, SaveEconomy), "a layout save cannot mint currency");
+}
+finally
+{
+    if (System.IO.Directory.Exists(journalFolder)) System.IO.Directory.Delete(journalFolder, true);
+}
+Console.WriteLine("PASS campaign first-clear credits, legacy awards, shared balance, and atomic construction purchase and restoration");
 
 var model = new AirportModel(42);
 Check(model.Assign(1, 1), "first flight assignment");

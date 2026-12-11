@@ -584,7 +584,6 @@ namespace AirportFlow
             if (direction < 0)
             {
                 Data.taxiways.Remove(edge);
-                if (WorkshopDesign) Data.budget = Math.Min(AirportBlueprint.BuildBudget, Data.budget + AirportBalance.TaxiwayCost);
             }
             else edge.direction = direction;
             IndexLayout();

@@ -22,13 +22,13 @@ namespace AirportFlow
         private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot, homeCard, homeActions, difficultyChoices, stageChoices, missionChoices;
         private readonly Button continueGame, workshopTestButton;
         private readonly InputField workshopNameField;
-        private readonly Text currentRun;
+        private readonly Text currentRun, homeCredits;
         private readonly Image newGameGraphic;
         private readonly Text[] missionStatuses = new Text[AirportMission.Selectable.Length];
         private readonly Text[] airportProgress = new Text[WorldAirports.Selectable.Length];
         private readonly Button[] difficultyCards = new Button[AirportCampaign.Difficulties.Length];
         private readonly Button[] stageCards = new Button[4];
-        private readonly Text[] stageNames = new Text[4], stageTargets = new Text[4], stageStates = new Text[4];
+        private readonly Text[] stageNames = new Text[4], stageTargets = new Text[4], stageStates = new Text[4], stageCredits = new Text[4];
         private readonly Text[] difficultyStatus = new Text[AirportCampaign.Difficulties.Length];
         private readonly Text rating, time, score, budget, pauseLabel, speedLabel, runway, selection, hint, status, best, trafficLoad, points;
         private readonly Image timeIcon;
@@ -248,6 +248,8 @@ namespace AirportFlow
             Label(HomeRow(homeCard, "Game title", 40, 74), "AIRPORT FLOW", 53, TextAnchor.MiddleLeft, White, true);
             Label(HomeRow(homeCard, "Subtitle", 124, 30), "Keep the airport moving.",
                 21, TextAnchor.MiddleLeft, ColorOf("#bdcfde"));
+            homeCredits = Label(HomeRow(homeCard, "Build credits", 158, 28), "",
+                16, TextAnchor.MiddleLeft, ColorOf("#efd498"), true);
             continueGame = MakeButton(HomeRow(homeCard, "Resume current run", 198, 86), "RESUME CURRENT RUN",
                 session.ResumeFromHome, false, out _);
             ((Image)continueGame.targetGraphic).color = ColorOf("#efd498");
@@ -335,6 +337,8 @@ namespace AirportFlow
                     "", 40, TextAnchor.MiddleLeft, Ink, true);
                 stageTargets[i] = Label(Box(box, "Stage objective", 20, -8, 214, 32, 0, .5f),
                     "", 20, TextAnchor.MiddleLeft, InkSoft, true);
+                stageCredits[i] = Label(Box(box, "First clear build credits", 20, -40, 214, 28, 0, .5f),
+                    "", 15, TextAnchor.MiddleLeft, InkSoft, true);
                 stageStates[i] = Label(Box(box, "Stage status", 20, -74, 214, 38, 0, .5f),
                     "", 16, TextAnchor.MiddleLeft, Ink, true);
             }
@@ -673,7 +677,7 @@ namespace AirportFlow
             var data = model.Data;
             Set(score, data.flightsHandled.ToString());
             Set(rating, Mathf.CeilToInt(data.rating) + "%");
-            Set(budgetCaption, model.TaxiwayToolsAvailable ? "BUILD" : "GATES");
+            Set(budgetCaption, model.WorkshopDesign ? "CREDITS" : model.TaxiwayToolsAvailable ? "BUILD" : "GATES");
             Set(budget, (model.TaxiwayToolsAvailable ? data.budget : data.gates.Count).ToString());
             Set(time, Clock(data.time));
             PaintStage(model);
@@ -783,6 +787,7 @@ namespace AirportFlow
 
         private void PaintHome(AirportModel model)
         {
+            Set(homeCredits, session.BuildCredits + " BUILD CREDITS");
             bool canResume = session.CanContinue;
             continueGame.gameObject.SetActive(canResume);
             currentRun.transform.parent.gameObject.SetActive(canResume);
@@ -1098,10 +1103,11 @@ namespace AirportFlow
             string name = FacilityName(facility);
             int requiredStage = AirportModel.FacilityStage(facility);
             int cost = AirportModel.FacilityCost(facility);
+            string unit = model.WorkshopDesign ? " CR" : " BUILD";
             string status = model.HasFacility(facility) ? "OPEN" :
                 !model.WorkshopDesign && model.StageIndex + 1 < requiredStage ? "STAGE " + requiredStage :
                 facility == AirportFacility.TerminalC && model.TerminalCount < 2 ? "OPEN TERMINAL B FIRST" :
-                model.Data.budget < cost ? "NEED " + cost + " BUILD" : cost + " BUILD";
+                model.Data.budget < cost ? "NEED " + cost + unit : cost + unit;
             ModalAction(index, name + "   /   " + status,
                 model.CanBuildFacility(facility) ? () => session.StageFacility(facility) : (Action)null);
         }
@@ -1112,7 +1118,8 @@ namespace AirportFlow
             {
                 var facility = session.PendingFacility.Value;
                 Set(modalHeading, "Confirm construction");
-                Set(modalBody, FacilityName(facility) + "   /   " + AirportModel.FacilityCost(facility) + " BUILD\n" +
+                Set(modalBody, FacilityName(facility) + "   /   " + AirportModel.FacilityCost(facility) +
+                    (model.WorkshopDesign ? " CREDITS\n" : " BUILD\n") +
                     (facility == AirportFacility.DepartureRunway
                         ? "Connect the south entry with a taxiway to use it."
                         : "Ground service at assigned gates takes 15% less time."));
@@ -1169,6 +1176,7 @@ namespace AirportFlow
                 ((Image)card.targetGraphic).color = ColorOf(stage <= cleared ? "#dae8df" : unlocked ? "#efd498" : "#e0e6eb");
                 Set(stageNames[i], "Stage " + stage);
                 Set(stageTargets[i], AirportCampaign.FlightGoal(stage) + " departures");
+                Set(stageCredits[i], stage <= cleared ? "REWARD COLLECTED" : "+" + WorkshopEconomy.FirstClearReward(stage) + " CREDITS · FIRST CLEAR");
                 Set(stageStates[i], stage <= cleared ? "CLEARED  ·  REPLAY" : unlocked ? "AVAILABLE  ·  PLAY" :
                     "LOCKED  ·  CLEAR " + (stage - 1));
             }
@@ -1228,7 +1236,7 @@ namespace AirportFlow
                 case WorkshopPage.Airports:
                     modalCard.sizeDelta = new Vector2(620, 630);
                     Set(modalHeading, "My airports");
-                    Set(modalBody, "Open a saved airfield or build in an empty slot.");
+                    Set(modalBody, session.BuildCredits + " build credits shared across all three airports.\nEarn more by clearing new stages.");
                     for (int i = 0; i < AirportBlueprint.SlotCount; i++)
                     {
                         int slot = i;
@@ -1242,7 +1250,7 @@ namespace AirportFlow
                 case WorkshopPage.Create:
                     modalCard.sizeDelta = new Vector2(620, 526);
                     Set(modalHeading, "Build an airport");
-                    Set(modalBody, "Name your airport and choose its site.");
+                    Set(modalBody, session.WorkshopMessage ?? "Name your airport and choose a free starter layout.");
                     ModalAction(0, "FLATLAND   ·   ROOM TO EXPAND", () => session.CreateWorkshopAirport(workshopNameField.text, AirportSite.Flat));
                     ModalAction(1, "ISLAND   ·   NARROW APRON", () => session.CreateWorkshopAirport(workshopNameField.text, AirportSite.Kansai));
                     ModalAction(2, "BACK", session.BackFromWorkshopPicker);
@@ -1350,7 +1358,9 @@ namespace AirportFlow
                     "Match S / M / L gates. Use H1 for helicopters." : session.SiteHint;
                 Set(modalBody, briefing + "\n" + AirportCampaign.Label(session.NextDifficulty) +
                     (endless ? "  ·  Grow the airport continuously" : "  ·  Complete " + AirportCampaign.FlightGoal(session.NextStage) + " departures") +
-                    (session.CanContinue ? ". Starting replaces the current game." : "."));
+                    (session.CanContinue ? ". Starting replaces the current game." : ".") +
+                    (!endless && session.NextStage > session.ClearedStages(session.NextSite) ?
+                        "\nFirst clear: +" + WorkshopEconomy.FirstClearReward(session.NextStage) + " build credits." : ""));
                 ModalAction(0, endless ? "START ENDLESS" : "START STAGE " + session.NextStage, session.Restart);
                 ModalAction(1, "BACK", session.ReopenStagePicker);
                 ModalAction(2, "CANCEL", session.ExitAirportSelection);
@@ -1383,7 +1393,17 @@ namespace AirportFlow
                 int stage = model.Data.campaignStage;
                 bool hasNext = AirportCampaign.IsStage(stage + 1);
                 Set(modalHeading, "Stage " + stage + " cleared");
+                if (session.StageCreditAward < 0)
+                {
+                    Set(modalBody, "The clear and its build credits could not be saved. Try again.");
+                    ModalAction(0, "SAVE CLEAR & REWARD", session.RetryStageReward);
+                    ModalAction(1, "MAIN MENU", session.ReturnHome);
+                    return;
+                }
+                string reward = session.StageCreditAward > 0 ? "+" + session.StageCreditAward + " build credits  ·  " :
+                    "First-clear reward already collected  ·  ";
                 Set(modalBody, model.Data.flightsHandled + " departures  ·  " + model.Data.score + " points\n" +
+                    reward + session.BuildCredits + " total\n" +
                     (hasNext ? "Stage " + (stage + 1) + " is available." : "All stages cleared at this airport."));
                 if (hasNext) ModalAction(0, "NEXT STAGE", session.ChooseNextStage);
                 ModalAction(hasNext ? 1 : 0, "REPLAY STAGE", session.Restart);
