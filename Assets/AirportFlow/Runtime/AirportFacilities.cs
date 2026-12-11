@@ -67,7 +67,7 @@ namespace AirportFlow
             if (facility == AirportFacility.DepartureRunway)
             {
                 Data.auxiliaryRunway = true;
-                Emit("Runway 27L opened. Connect its south taxiway access.");
+                Emit("Runway " + SecondaryRunwayLabel + " opened. Connect its taxiway access.");
             }
             else
             {

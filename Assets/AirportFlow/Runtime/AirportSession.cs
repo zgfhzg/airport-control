@@ -159,7 +159,12 @@ namespace AirportFlow
             previewCanvas.transform.SetParent(editorPreview.transform, false);
             SetupCanvas(previewCanvas);
             var operations = new AirportHud(previewCanvas, this);
-            Model = new AirportModel(42, AirportSite.Incheon);
+            Model = new AirportModel(42, AirportSite.Incheon, geographicMap: true);
+            var backdrop = fieldRoot.Find("Field");
+            if (backdrop && backdrop.TryGetComponent<SpriteRenderer>(out var sprite))
+                sprite.sprite = AirportMap.Asset(Model.Geography.Field);
+            var strip = fieldRoot.Find("Runway 09-27");
+            if (strip) strip.gameObject.SetActive(false);
             operations.Refresh();
             new AirportMap(this, previewField, operations.Markers, false).Refresh();
             Model = null;
@@ -167,7 +172,8 @@ namespace AirportFlow
 #endif
 
         private static AirportModel NewModel(AirportSite site = AirportSite.Incheon, AirportDifficulty difficulty = AirportDifficulty.Standard) =>
-            new AirportModel(unchecked((int)DateTime.UtcNow.Ticks), site, difficulty);
+            new AirportModel(unchecked((int)DateTime.UtcNow.Ticks), site, difficulty,
+                geographicMap: WorldAirports.Profile(site).Code != null);
 
         private void Start()
         {
@@ -354,11 +360,11 @@ namespace AirportFlow
         {
             var flight = Model.FindFlight(Selected);
             if (flight == null) return;
-            FocusMapPoint(AirportMap.FlightPosition(flight, Model.Data.time, out _));
+            FocusMapPoint(map.FlightPosition(flight, Model.Data.time, out _));
         }
 
         internal Vector3 AircraftActionAnchor(Flight flight) => flight.state == FlightState.LandingQueued ?
-            AirportMap.Position(Model.FindGate(flight.gate).node) : AirportMap.FlightPosition(flight, Model.Data.time, out _);
+            map.Position(Model.FindGate(flight.gate).node) : map.FlightPosition(flight, Model.Data.time, out _);
 
         private void FocusMapPoint(Vector3 point)
         {
@@ -515,8 +521,11 @@ namespace AirportFlow
             if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame && !Modal) TogglePause();
         }
 
-        private static int Snap(Vector3 world)
+        internal Vector3 MapPoint(int node) => map.Position(node);
+
+        private int Snap(Vector3 world)
         {
+            if (Model.Geography != null) return Model.Geography.Snap(world.x, world.y);
             int x = Mathf.RoundToInt(world.x), y = Mathf.RoundToInt(world.y);
             return x < 0 || x >= AirportModel.Columns || y < 0 || y >= AirportModel.Rows ? -1 : AirportModel.Node(x, y);
         }
@@ -741,7 +750,7 @@ namespace AirportFlow
         {
             if (Modal || Selected != id || Model.FindFlight(id)?.state != FlightState.Ready) return;
             Feedback(Model.Depart(id, auxiliary), "Departure clearance issued.",
-                auxiliary ? "Connect this gate to runway 27L first." : "Connect this gate to a runway entry first.");
+                auxiliary ? "Connect this gate to runway " + Model.SecondaryRunwayLabel + " first." : "Connect this gate to a runway entry first.");
             hud.Refresh();
         }
 

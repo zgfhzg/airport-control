@@ -99,8 +99,8 @@ namespace AirportFlow
         {
             if (owner == 0 || owner == requester || !active.TryGetValue(owner, out var flight)) return 0;
             if (flight.state == FlightState.Landing)
-                return Math.Max(0, flight.RunwayTime - flight.age) + 1f / flight.TaxiSpeed;
-            if (flight.next >= 0) return (1f - flight.progress) / flight.TaxiSpeed + flight.ClearanceDistance / flight.TaxiSpeed;
+                return Math.Max(0, flight.RunwayTime - flight.age) + TaxiLength(flight.node, flight.next) / flight.TaxiSpeed;
+            if (flight.next >= 0) return (1f - flight.progress) * TaxiLength(flight.node, flight.next) / flight.TaxiSpeed + flight.ClearanceDistance / flight.TaxiSpeed;
             if (flight.state == FlightState.Servicing)
                 return Math.Min(7f, Math.Max(0, ServiceDuration(flight) - flight.age));
             return flight.state == FlightState.Waiting ? Math.Min(8f, 2f + flight.waiting * .6f) : 3f;

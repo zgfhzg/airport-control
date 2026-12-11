@@ -36,7 +36,7 @@ namespace AirportFlow
         private readonly Button focusButton, facilityButton;
         private readonly Text auxiliaryStatus;
         private readonly RectTransform draftPanel, buildBubble, actionCard, gateToast;
-        private readonly Text actionTitle, actionButtonText, gateToastText;
+        private readonly Text actionTitle, actionButtonText, auxiliaryButtonText, gateToastText;
         private readonly Button actionButton, auxiliaryButton;
         private readonly Image gateToastBackground;
         private int actionFlight, toastGateNode;
@@ -234,7 +234,7 @@ namespace AirportFlow
             actionButton = MakeButton(primary, "", RunAircraftAction, false, out actionButtonText);
             var other = Rect(actionCard, "Use secondary runway", new Vector2(.5f, 0), new Vector2(1, 0),
                 new Vector2(4, 8), new Vector2(-8, 118));
-            auxiliaryButton = MakeButton(other, "TAKEOFF 27L", () => session.ClearDeparture(actionFlight, true), true, out _);
+            auxiliaryButton = MakeButton(other, "", () => session.ClearDeparture(actionFlight, true), true, out auxiliaryButtonText);
             actionCard.gameObject.SetActive(false);
             gateToast = Box(operationHud, "Gate feedback", 0, 0, 345, 56, .5f, .5f);
             gateToastBackground = Panel(gateToast, Slate, false, 12);
@@ -614,7 +614,7 @@ namespace AirportFlow
             ((Image)row.button.targetGraphic).color = f.id == session.Selected ? ColorOf("#c9deed") : ColorOf("#eff3f5");
             Set(row.label, f.Code);
             Set(row.subtitle, (f.helicopter ? "HELI  /  " : f.priorityRequest ? "PRIORITY  /  " : f.large ? "HEAVY  /  " : f.medium ? "MED  /  " : "SMALL  /  ") + State(f));
-            Set(row.indicator, f.InAir ? Clock(Mathf.Ceil(f.fuel)) : f.state == FlightState.Ready ? "READY" : f.auxiliaryDeparture ? "27L" : session.Model.GateLabel(session.Model.FindGate(f.gate)));
+            Set(row.indicator, f.InAir ? Clock(Mathf.Ceil(f.fuel)) : f.state == FlightState.Ready ? "READY" : f.auxiliaryDeparture ? session.Model.SecondaryRunwayLabel : session.Model.GateLabel(session.Model.FindGate(f.gate)));
             row.indicator.color = f.InAir && f.fuel < 21 ? Coral : Slate;
         }
 
@@ -723,14 +723,13 @@ namespace AirportFlow
             if (model.HasAuxiliaryRunway)
             {
                 var usingAuxiliary = model.RunwayFlight(true);
-                Set(auxiliaryStatus, "RWY 27L   •   " + (usingAuxiliary != null ? usingAuxiliary.Code :
+                Set(auxiliaryStatus, "RWY " + model.SecondaryRunwayLabel + "   •   " + (usingAuxiliary != null ? usingAuxiliary.Code :
                     !model.AuxiliaryRunwayLinked ? "LINK TAXIWAY" :
                     data.time < data.auxiliaryRunwayAvailableAt ? "SEPARATION" : "DEPARTURES"));
             }
             trafficLoad.transform.parent.gameObject.SetActive(model.Mission != null || session.Zoom > 1.05f || advisory.Length > 0 || model.ArrivalWave || model.CurrentBottleneck != Bottleneck.None);
-            Set(runway, usingRunway != null ? "RWY 09/27   •   " + usingRunway.Code :
-                data.time < data.runwayAvailableAt ? "RWY 09/27   •   SEPARATION" :
-                model.RunwayExitBlocked ? "RWY 09/27   •   EXIT OCCUPIED" : "RWY 09/27   •   CLEAR");
+            Set(runway, "RWY " + model.MainRunwayLabel + "   •   " + (usingRunway != null ? usingRunway.Code :
+                data.time < data.runwayAvailableAt ? "SEPARATION" : model.RunwayExitBlocked ? "EXIT OCCUPIED" : "CLEAR"));
             toolCapsule.sizeDelta = new Vector2(model.GateToolsAvailable ? 473 : model.TaxiwayToolsAvailable ? 357 : 124, 112);
             var removeTool = (RectTransform)operations[(int)AirportSession.Tool.Remove].transform;
             removeTool.anchoredPosition = new Vector2(model.GateToolsAvailable ? 355 : 239, 0);
@@ -932,6 +931,7 @@ namespace AirportFlow
             actionCard.sizeDelta = new Vector2(345, ready || queued ? 169 : 60);
             actionButton.gameObject.SetActive(ready || queued);
             auxiliaryButton.gameObject.SetActive(offerSecondary);
+            if (offerSecondary) Set(auxiliaryButtonText, "TAKEOFF " + model.SecondaryRunwayLabel);
             var wide = (RectTransform)actionButton.transform;
             wide.anchorMax = new Vector2(offerSecondary ? .5f : 1, 0);
             wide.offsetMax = new Vector2(offerSecondary ? -4 : -8, 118);
@@ -965,7 +965,7 @@ namespace AirportFlow
             gateToastBackground.color = accepted ? Slate : ColorOf("#8e4637");
             Set(gateToastText, message);
             gateToast.gameObject.SetActive(true);
-            PlaceAirfieldOverlay(gateToast, AirportMap.Position(node), -77);
+            PlaceAirfieldOverlay(gateToast, session.MapPoint(node), -77);
         }
 
         private void PositionAircraftAction(Flight flight) =>
@@ -999,7 +999,7 @@ namespace AirportFlow
             if (gateToast.gameObject.activeSelf)
             {
                 if (Time.unscaledTime >= gateToastUntil) gateToast.gameObject.SetActive(false);
-                else PlaceAirfieldOverlay(gateToast, AirportMap.Position(toastGateNode), -77);
+                else PlaceAirfieldOverlay(gateToast, session.MapPoint(toastGateNode), -77);
             }
         }
 
@@ -1046,11 +1046,11 @@ namespace AirportFlow
             }
         }
 
-        private static string DirectionLabel(int from, int to)
+        private string DirectionLabel(int from, int to)
         {
-            if (AirportModel.X(from) != AirportModel.X(to))
-                return AirportModel.X(from) < AirportModel.X(to) ? "EAST →" : "← WEST";
-            return AirportModel.Y(from) < AirportModel.Y(to) ? "NORTH ↑" : "SOUTH ↓";
+            Vector3 vector = session.MapPoint(to) - session.MapPoint(from);
+            if (Mathf.Abs(vector.x) >= Mathf.Abs(vector.y)) return vector.x >= 0 ? "EAST →" : "← WEST";
+            return vector.y >= 0 ? "NORTH ↑" : "SOUTH ↓";
         }
 
         private static string RewardLabel(RewardOption option) => option switch
@@ -1091,11 +1091,11 @@ namespace AirportFlow
             ModalAction(2, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
         }
 
-        private static string FacilityName(AirportFacility facility) => facility switch
+        private string FacilityName(AirportFacility facility) => facility switch
         {
             AirportFacility.TerminalB => "TERMINAL B",
             AirportFacility.TerminalC => "TERMINAL C",
-            _ => "DEPARTURE RUNWAY 27L"
+            _ => "DEPARTURE RUNWAY " + session.Model.SecondaryRunwayLabel
         };
 
         private void PaintFacility(AirportModel model, AirportFacility facility, int index)
@@ -1121,7 +1121,7 @@ namespace AirportFlow
                 Set(modalBody, FacilityName(facility) + "   /   " + AirportModel.FacilityCost(facility) +
                     (model.WorkshopDesign ? " CREDITS\n" : " BUILD\n") +
                     (facility == AirportFacility.DepartureRunway
-                        ? "Connect the south entry with a taxiway to use it."
+                        ? "Connect the highlighted entry with a taxiway to use it."
                         : "Ground service at assigned gates takes 15% less time."));
                 ModalAction(0, "BUILD FACILITY", model.CanBuildFacility(facility) ? (Action)session.ConfirmFacility : null);
                 ModalAction(1, "CANCEL", session.CancelFacility);

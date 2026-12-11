@@ -58,7 +58,7 @@ namespace AirportFlow
         public int version = 1, random, nextId = 1, budget = AirportBalance.InitialBudget, score, flightsHandled, passengers, diversions, gateCredits;
         public float time, nextSpawn = 24f, rating = 100f, runwayAvailableAt, serviceFactor = 1f;
         public int holdingUpgrades, runwayUpgrades, serviceUpgrades, waveRemaining, extraTerminals;
-        public bool auxiliaryRunway;
+        public bool auxiliaryRunway, geographicMap;
         public float auxiliaryRunwayAvailableAt;
         public float gatePressure, trafficPressure, demandPressure, runwayPressure, nextWaveAt;
         public float gateStress, runwayStress, taxiStress, holdingStress;
@@ -85,6 +85,9 @@ namespace AirportFlow
         public const float Step = .05f, HoldingSeconds = 75f;
         public const int Entry = 10 * Columns + 5, Exit = 10 * Columns + 20, AuxEntry = Columns + 17;
         public readonly AirportData Data;
+        internal AirportGeography Geography { get; }
+        internal string MainRunwayLabel => Geography?.MainLabel ?? "09/27";
+        internal string SecondaryRunwayLabel => Geography?.AuxLabel ?? "27L";
         public readonly HashSet<int> Congestion = new HashSet<int>();
         public readonly HashSet<int> Deadlock = new HashSet<int>();
         public readonly List<string> Log = new List<string>(8);
@@ -106,8 +109,8 @@ namespace AirportFlow
         private readonly Dictionary<int, Flight> chain = new Dictionary<int, Flight>();
         private float nextInspection;
 
-        public AirportModel(int seed, AirportSite site = AirportSite.Flat, AirportDifficulty difficulty = AirportDifficulty.Standard)
-            : this(NewAirport(seed, site, difficulty))
+        public AirportModel(int seed, AirportSite site = AirportSite.Flat, AirportDifficulty difficulty = AirportDifficulty.Standard, bool geographicMap = false)
+            : this(NewAirport(seed, site, difficulty, geographicMap))
         {
             Spawn(false, true);
         }
@@ -115,6 +118,7 @@ namespace AirportFlow
         public AirportModel(AirportData data)
         {
             Data = data;
+            Geography = data.geographicMap ? AirportGeography.For(data.site) : null;
             IndexLayout();
             RebuildReservations();
             Emit(data.time > 0 ? "Operations resumed." : "Airfield open for arrivals.");
@@ -133,6 +137,7 @@ namespace AirportFlow
         internal static AirportModel StartCampaignStage(int seed, AirportSite site, int stage)
         {
             var data = NewStageAirport(seed, site, stage);
+            data.geographicMap = true;
             if (stage >= AirportCampaign.FirstStage(AirportDifficulty.Expert))
             {
                 AddStartingHelipad(data);
@@ -193,9 +198,9 @@ namespace AirportFlow
                 data.taxiways.Add(new Taxiway { a = a, b = b });
         }
 
-        private static AirportData NewAirport(int seed, AirportSite site, AirportDifficulty difficulty)
+        private static AirportData NewAirport(int seed, AirportSite site, AirportDifficulty difficulty, bool geographicMap = false)
         {
-            var data = new AirportData { random = seed, site = site, difficulty = difficulty };
+            var data = new AirportData { random = seed, site = site, difficulty = difficulty, geographicMap = geographicMap };
             data.nextSpawn *= AirportBalance.Difficulty(difficulty).ArrivalSpacing;
             var profile = WorldAirports.Profile(site);
             bool namedAirport = profile.Code != null;
@@ -342,7 +347,8 @@ namespace AirportFlow
             for (int i = 0; i < Nodes; i++) distance[i] = float.PositiveInfinity;
             frontier.Reset();
             distance[start] = 0;
-            frontier.Offer(start, GridDistance(start, end));
+            float minimumLeg = Geography == null ? 1f : .65f;
+            frontier.Offer(start, minimumLeg * GridDistance(start, end));
             while (frontier.Pop(out int node))
             {
                 if (node == end)
@@ -374,11 +380,11 @@ namespace AirportFlow
                     float wait = Math.Max(clearance, Math.Max(PredictedWait(nodeOwner, owner), PredictedWait(edgeOwner, owner)));
                     wait = Math.Max(wait, PredictedWait(clearanceOwner, owner));
                     float junction = adjacent[next]?.Count > 2 ? .15f : 0f;
-                    float cost = distance[node] + 1f + wait * speed + junction + (Congestion.Contains(edge.Key) ? 2f : 0f);
+                    float cost = distance[node] + TaxiLength(node, next) + wait * speed + junction + (Congestion.Contains(edge.Key) ? 2f : 0f);
                     if (cost >= distance[next]) continue;
                     distance[next] = cost;
                     previous[next] = node;
-                    frontier.Offer(next, cost + GridDistance(next, end));
+                    frontier.Offer(next, cost + minimumLeg * GridDistance(next, end));
                 }
             }
             return false;
@@ -450,7 +456,7 @@ namespace AirportFlow
                 missionProgress.SlowestClearance = Math.Max(missionProgress.SlowestClearance, Data.time - flight.readyAt);
             flight.taxiSeconds = 0;
             Transition(flight, FlightState.TaxiOut);
-            Emit(flight.Code + (auxiliary ? " cleared for takeoff on 27L." : " cleared for takeoff."));
+            Emit(flight.Code + (auxiliary ? " cleared for takeoff on " + SecondaryRunwayLabel + "." : " cleared for takeoff."));
             return true;
         }
 
@@ -597,6 +603,8 @@ namespace AirportFlow
             return true;
         }
 
+        internal float TaxiLength(int from, int to) => Geography?.TaxiLength(from, to) ?? 1f;
+
         private void MoveOnGround(Flight flight, float dt)
         {
             flight.taxiSeconds += dt;
@@ -604,7 +612,7 @@ namespace AirportFlow
             int goal = flight.outbound ? DepartureNode(flight) : gate.node;
             if (flight.next >= 0)
             {
-                flight.progress += dt * flight.TaxiSpeed;
+                flight.progress += dt * flight.TaxiSpeed / TaxiLength(flight.node, flight.next);
                 if (flight.progress < 1) return;
                 if (flight.outbound && gate.node == flight.node && gate.owner == flight.id) gate.owner = 0;
                 edgeOwners.Remove(EdgeKey(flight.node, flight.next));
@@ -897,6 +905,7 @@ namespace AirportFlow
                 data.runwayUpgrades < 0 || data.runwayUpgrades > AirportBalance.MaxRunwayUpgrades ||
                 data.serviceUpgrades < 0 || data.serviceUpgrades > AirportBalance.MaxServiceUpgrades ||
                 !Enum.IsDefined(typeof(GatePolicy), data.gatePolicy) ||
+                (data.geographicMap && WorldAirports.Profile(data.site).Code == null) ||
                 !Enum.IsDefined(typeof(AirportSite), data.site) || !Enum.IsDefined(typeof(AirportStage), data.stage) ||
                 !Enum.IsDefined(typeof(AirportDifficulty), data.difficulty) || !ValidCampaignSave(data) ||
                 !Enum.IsDefined(typeof(AirportEvent), data.airportEvent) || data.eventIndex < 0 ||

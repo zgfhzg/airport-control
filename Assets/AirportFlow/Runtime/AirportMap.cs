@@ -32,9 +32,9 @@ namespace AirportFlow
         private static readonly Color RouteTint = AirportHud.ColorOf("#b5daf3");
         private AirportModel previous;
         private int revision = -1, gridRevision = -1;
-        private SpriteRenderer auxiliaryStrip, terminalB, terminalC, workZone;
+        private SpriteRenderer mainStrip, auxiliaryStrip, terminalB, terminalC, workZone;
         private readonly SpriteRenderer sceneryRenderer;
-        private Text terminalBLabel, terminalCLabel;
+        private Text terminalBLabel, terminalCLabel, mapMainRunwayLabel, mapAuxRunwayLabel;
         private static readonly Vector3 WestTerminal = new Vector3(1.69f, 5.35f);
         private static readonly Vector3 EastTerminal = new Vector3(18.3f, 2.65f);
         private float nextGroundPaint;
@@ -62,11 +62,13 @@ namespace AirportFlow
                 sceneryRenderer = existing ? existing.GetComponent<SpriteRenderer>() :
                     AddSprite(world, "Field", Asset("Field"), new Vector3(12, 7), -10);
             }
-            if (scenery && !world.Find("Runway 09-27"))
+            if (scenery)
             {
-                var runway = session.runway ? Object.Instantiate(session.runway, world) : AddSprite(world, "Runway", Asset("Runway"), Vector3.zero, 1);
-                runway.name = "Runway 09-27";
-                runway.transform.localPosition = new Vector3(12.5f, 10.22f);
+                var existing = world.Find("Runway 09-27");
+                mainStrip = existing ? existing.GetComponent<SpriteRenderer>() :
+                    session.runway ? Object.Instantiate(session.runway, world) : AddSprite(world, "Runway", Asset("Runway"), Vector3.zero, 1);
+                mainStrip.name = "Runway 09-27";
+                mainStrip.transform.localPosition = new Vector3(12.5f, 10.22f);
             }
         }
 
@@ -118,18 +120,20 @@ namespace AirportFlow
             return renderer;
         }
 
-        public static Vector3 Position(int node)
+        public Vector3 Position(int node)
         {
+            if (session.Model.Geography != null) return WorldPoint(session.Model.Geography.At(node));
             float y = node == AirportModel.Entry ? 9.59f : AirportModel.Y(node);
             return new Vector3(AirportModel.X(node), y);
         }
 
-        public static void PlaceSegment(SpriteRenderer sprite, int a, int b, float width = 1)
+        private void PlaceSegment(SpriteRenderer sprite, int a, int b, float width = 1)
         {
             Vector3 start = Position(a), end = Position(b), delta = end - start;
             sprite.transform.localPosition = (start + end) * .5f;
             sprite.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
-            sprite.transform.localScale = new Vector3(delta.magnitude / sprite.sprite.bounds.size.x + .025f, width, 1);
+            float displayWidth = session.Model.Geography == null ? width : width * .68f;
+            sprite.transform.localScale = new Vector3(delta.magnitude / sprite.sprite.bounds.size.x + .025f, displayWidth, 1);
         }
 
         private SpriteRenderer Acquire(List<SpriteRenderer> pool, int index, SpriteRenderer prefab, string name, Sprite sprite, int order)
@@ -218,9 +222,11 @@ namespace AirportFlow
                 {
                     pad.sprite = Asset(gate.helipad ? "Helipad" : "Gate");
                     pad.transform.localPosition = Position(gate.node);
-                    pad.transform.localScale = gate.large ? new Vector3(1.4f, 1.18f, 1) : gate.medium ? new Vector3(1.2f, 1.07f, 1) : Vector3.one;
+                    var standSize = gate.large ? new Vector3(1.4f, 1.18f, 1) : gate.medium ? new Vector3(1.2f, 1.07f, 1) : Vector3.one;
+                    pad.transform.localScale = model.Geography == null ? standSize : standSize * .76f;
                     if (i == gateLabels.Count) gateLabels.Add(Marker());
                     Text marker = gateLabels[i];
+                    ((RectTransform)marker.transform.parent).sizeDelta = new Vector2(model.Geography == null ? 80 : 66, 29);
                     marker.gameObject.SetActive(true);
                     marker.text = model.StandLabel(gate);
                     marker.color = AirportHud.ColorOf("#fffcef");
@@ -248,16 +254,34 @@ namespace AirportFlow
 
         private void PaintFacilities(AirportModel model)
         {
-            if (model.HasAuxiliaryRunway && !auxiliaryStrip)
+            bool geographic = model.Geography != null;
+            if (mainStrip) mainStrip.gameObject.SetActive(!geographic);
+            if (!geographic && model.HasAuxiliaryRunway && !auxiliaryStrip)
             {
                 auxiliaryStrip = AddSprite(world, "Departure runway 27L", Asset("RunwayAux"),
                     new Vector3(9.5f, .65f), 1);
                 auxiliaryStrip.transform.localScale = new Vector3(.70f, .84f, 1f);
             }
-            if (auxiliaryStrip) auxiliaryStrip.gameObject.SetActive(model.HasAuxiliaryRunway);
-            PaintAnnex(model.TerminalCount >= 2, WestTerminal, "TERM B", ref terminalB, ref terminalBLabel);
-            PaintAnnex(model.TerminalCount >= 3, EastTerminal, "TERM C", ref terminalC, ref terminalCLabel);
+            if (auxiliaryStrip) auxiliaryStrip.gameObject.SetActive(!geographic && model.HasAuxiliaryRunway);
+            PaintAnnex(!geographic && model.TerminalCount >= 2, WestTerminal, "TERM B", ref terminalB, ref terminalBLabel);
+            PaintAnnex(!geographic && model.TerminalCount >= 3, EastTerminal, "TERM C", ref terminalC, ref terminalCLabel);
+            UpdateRunwayMarker(ref mapMainRunwayLabel, geographic, model.MainRunwayLabel);
+            UpdateRunwayMarker(ref mapAuxRunwayLabel, geographic && model.HasAuxiliaryRunway, model.SecondaryRunwayLabel);
         }
+
+        private void UpdateRunwayMarker(ref Text marker, bool visible, string number)
+        {
+            if (visible && !marker)
+            {
+                marker = Marker();
+                ((RectTransform)marker.transform.parent).sizeDelta = new Vector2(128, 29);
+            }
+            if (!marker) return;
+            marker.transform.parent.gameObject.SetActive(visible);
+            if (visible) marker.text = "RWY " + number;
+        }
+
+        private static Vector3 WorldPoint(AirfieldPoint point) => new Vector3(point.X, point.Y);
 
         private void PaintAnnex(bool built, Vector3 position, string label, ref SpriteRenderer sprite, ref Text marker)
         {
@@ -308,7 +332,7 @@ namespace AirportFlow
                 var dot = Acquire(grid, index++, null, "Construction point", Asset("White"), 2);
                 bool allowed = session.Model.BuildableTerrain(AirportModel.Node(x, y));
                 dot.color = allowed ? new Color(.32f, .45f, .38f, .55f) : new Color(.67f, .35f, .27f, .63f);
-                dot.transform.localPosition = new Vector3(x, y);
+                dot.transform.localPosition = Position(AirportModel.Node(x, y));
                 dot.transform.localScale = Vector3.one * 1.45f;
             }
             if (session.Model.HasAuxiliaryRunway && session.Mode == AirportSession.Tool.Build)
@@ -381,7 +405,7 @@ namespace AirportFlow
             return Vector3.Lerp(ApproachPosition(flight, flight.holdingEnteredAt, flight.approachAgeAtHolding), orbit, blend);
         }
 
-        public static Vector3 FlightPosition(Flight flight, float time, out float angle)
+        public Vector3 FlightPosition(Flight flight, float time, out float angle)
         {
             angle = 0;
             if (flight.state == FlightState.Approaching)
@@ -405,6 +429,30 @@ namespace AirportFlow
                 }
                 angle = -90f;
                 return Vector3.Lerp(pad, new Vector3(pad.x, -1.5f), Mathf.InverseLerp(.28f, 1, progress));
+            }
+            var geography = session.Model.Geography;
+            if (geography != null && (flight.state == FlightState.Landing || flight.state == FlightState.TakingOff))
+            {
+                bool landing = flight.state == FlightState.Landing;
+                Vector3 start = WorldPoint(flight.auxiliaryDeparture ? geography.AuxStart : geography.MainStart);
+                Vector3 end = WorldPoint(flight.auxiliaryDeparture ? geography.AuxEnd : geography.MainEnd);
+                float p = Mathf.Clamp01(flight.age / flight.RunwayTime);
+                if (landing && p < .34f)
+                {
+                    Vector3 inbound = HoldingPosition(flight, time - flight.age, out _);
+                    Vector3 turn = start - (end - start).normalized * .7f;
+                    float t = p / .34f;
+                    Vector3 a = Vector3.Lerp(inbound, turn, t);
+                    Vector3 b = Vector3.Lerp(turn, start, t);
+                    Vector3 vector = b - a;
+                    angle = Mathf.Atan2(vector.y, vector.x) * Mathf.Rad2Deg;
+                    return Vector3.Lerp(a, b, t);
+                }
+                Vector3 direction = end - start;
+                angle = Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg;
+                if (!landing) return Vector3.LerpUnclamped(start, end, 1.16f * p * p);
+                float roll = (p - .34f) / .66f;
+                return Vector3.Lerp(start, end, 1 - Mathf.Pow(1 - roll, 1.4f));
             }
             if (flight.state == FlightState.Landing)
             {
@@ -580,7 +628,7 @@ namespace AirportFlow
                 foreach (int id in removed) Release(id);
                 previous = model;
                 if (sceneryRenderer)
-                    sceneryRenderer.sprite = Resources.Load<Sprite>("AirportFlow/" + WorldAirports.Field(model.Data.site)) ?? Asset("Field");
+                    sceneryRenderer.sprite = Asset(model.Geography?.Field ?? WorldAirports.Field(model.Data.site)) ?? Asset("Field");
                 revision = -1;
                 gridRevision = -1;
                 hasLayout = false;
@@ -601,10 +649,20 @@ namespace AirportFlow
                 gridRevision = revision;
                 PaintGrid();
             }
-            if (model.TerminalCount >= 2 && terminalBLabel) PlaceMarker(terminalBLabel, WestTerminal);
-            if (model.TerminalCount >= 3 && terminalCLabel) PlaceMarker(terminalCLabel, EastTerminal);
+            if (model.Geography is { } geography)
+            {
+                if (mapMainRunwayLabel)
+                    PlaceMarker(mapMainRunwayLabel, WorldPoint(AirfieldPoint.Lerp(geography.MainStart, geography.MainEnd, .43f)));
+                if (model.HasAuxiliaryRunway && mapAuxRunwayLabel)
+                    PlaceMarker(mapAuxRunwayLabel, WorldPoint(AirfieldPoint.Lerp(geography.AuxStart, geography.AuxEnd, .42f)));
+            }
+            else
+            {
+                if (model.TerminalCount >= 2 && terminalBLabel) PlaceMarker(terminalBLabel, WestTerminal);
+                if (model.TerminalCount >= 3 && terminalCLabel) PlaceMarker(terminalCLabel, EastTerminal);
+            }
             for (int i = 0; i < model.Data.gates.Count; i++)
-                PlaceMarker(gateLabels[i], Position(model.Data.gates[i].node) + Vector3.down * .58f);
+                PlaceMarker(gateLabels[i], Position(model.Data.gates[i].node) + Vector3.down * (model.Geography == null ? .58f : .44f));
             removed.Clear();
             foreach (int id in aircraft.Keys) if (model.FindFlight(id) == null) removed.Add(id);
             foreach (int id in removed) Release(id);

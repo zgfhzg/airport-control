@@ -44,7 +44,7 @@ namespace AirportFlow
             MissionObjective.PromptMediumArrivals => "Start landing all 3 medium arrivals within " + MediumArrivalLimit + "s of entering the sector.",
             MissionObjective.TaxiwayDetour => "Use " + DetourBudget + " build points to route around the red closure. The blocked segment stays closed.",
             MissionObjective.WestTerminal => "Send at least 2 departures through west terminal B.",
-            MissionObjective.AuxiliaryDepartures => "Send at least 4 departures through runway 27L.",
+            MissionObjective.AuxiliaryDepartures => "Send at least 4 departures through runway 36L.",
             MissionObjective.SeparateStands => "Use all 3 starting stands to complete departures.",
             _ => "Bonus: clear each takeoff within " + ClearanceGoal + "s of service."
         };
@@ -54,7 +54,7 @@ namespace AirportFlow
             MissionObjective.PromptMediumArrivals => "PROMPT MEDIUM",
             MissionObjective.TaxiwayDetour => "DETOUR",
             MissionObjective.WestTerminal => "TERMINAL B",
-            MissionObjective.AuxiliaryDepartures => "RWY 27L",
+            MissionObjective.AuxiliaryDepartures => "RWY 36L",
             MissionObjective.SeparateStands => "STANDS USED",
             _ => ""
         };
@@ -103,6 +103,7 @@ namespace AirportFlow
         {
             var data = NewStageAirport(42, mission.Site, mission.PresetStage);
             data.campaignStage = 0;
+            data.geographicMap = true;
             data.difficulty = AirportDifficulty.Standard;
             if (mission.WorkZone is { } work)
             {

@@ -156,6 +156,38 @@ foreach (int stage in new[] { 1, 4, 8, 10 })
 }
 Console.WriteLine("PASS selectable stages across six airports, legacy migration, unlocks, replay, restoration, and complete flight loops");
 
+var geographicSpurTimes = new List<float>();
+foreach (var geographicSite in WorldAirports.Selectable)
+{
+    var projected = StartCampaignStage(19, geographicSite, 8);
+    var geographic = projected.Geography;
+    Check(geographic != null && IsValidSave(projected.Data) &&
+        geographic.At(Entry).DistanceSquared(geographic.MainStart) < .00001f &&
+        geographic.At(Exit).DistanceSquared(geographic.MainEnd) < .00001f &&
+        geographic.At(AuxEntry).DistanceSquared(geographic.AuxStart) < .00001f,
+        "runway access aligns with real strip coordinates: " + geographicSite);
+    Check(geographic.Snap(geographic.At(AuxEntry).X, geographic.At(AuxEntry).Y) == AuxEntry &&
+        projected.Data.gates.All(g => geographic.Snap(geographic.At(g.node).X, geographic.At(g.node).Y) == g.node),
+        "projected runway and stand taps resolve to their simulated nodes: " + geographicSite);
+    float projectedSpur = 0;
+    for (int y = 1; y < 7; y++) projectedSpur += projected.TaxiLength(Node(X(AuxEntry), y), Node(X(AuxEntry), y + 1));
+    geographicSpurTimes.Add(projectedSpur);
+
+    var firstStage = StartCampaignStage(19, geographicSite, 1);
+    for (int i = 0; i < 9000 && !firstStage.CampaignCleared && !firstStage.Ended; i++)
+    {
+        Dispatch(firstStage);
+        firstStage.Tick();
+        if (i % 20 == 0) Check(IsValidSave(firstStage.Data), "geographic play preserves reservations");
+    }
+    Check(firstStage.CampaignCleared, "the first stage is playable on the geographic map: " + geographicSite);
+    var projectedSave = JsonSerializer.Deserialize<AirportData>(JsonSerializer.Serialize(projected.Data, contentOptions), contentOptions);
+    Check(new AirportModel(projectedSave).MainRunwayLabel == projected.MainRunwayLabel, "map projection is preserved on restore");
+}
+Check(geographicSpurTimes.Max() - geographicSpurTimes.Min() > 2f && AirportGeography.For(AirportSite.Flat) == null,
+    "airport geography changes actual taxi time while custom layouts retain the orthogonal grid");
+Console.WriteLine("PASS real runway anchoring, touch coordinate round trips, taxi-distance variation and playable opening at all six airports");
+
 var normalWithoutPad = StartCampaignStage(21, AirportSite.Kansai, 7);
 normalWithoutPad.Data.nextSpawn = 1000f;
 Advance(normalWithoutPad, 50f, () => Dispatch(normalWithoutPad));
