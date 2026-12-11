@@ -384,7 +384,7 @@ namespace AirportFlow
         {
             var flight = FindFlight(flightId);
             var gate = FindGate(gateId);
-            if (Ended || MissionFinished || !CanAssign(flight, gate)) return false;
+            if (Ended || MissionFinished || WorkshopTrialFinished || !CanAssign(flight, gate)) return false;
             if (!FindRoute(Exit, gate.node, flight.id, false, flight.route)) return false;
             gate.owner = flight.id;
             flight.gate = gate.id;
@@ -398,7 +398,7 @@ namespace AirportFlow
         public bool CancelLanding(int id)
         {
             var flight = FindFlight(id);
-            if (Ended || MissionFinished || flight == null || flight.state != FlightState.LandingQueued) return false;
+            if (Ended || MissionFinished || WorkshopTrialFinished || flight == null || flight.state != FlightState.LandingQueued) return false;
             var gate = FindGate(flight.gate);
             if (gate == null || gate.owner != flight.id) return false;
 
@@ -416,7 +416,7 @@ namespace AirportFlow
         public bool Depart(int id, bool useAuxiliary = false)
         {
             var flight = FindFlight(id);
-            if (Ended || MissionFinished || flight == null || flight.state != FlightState.Ready) return false;
+            if (Ended || MissionFinished || WorkshopTrialFinished || flight == null || flight.state != FlightState.Ready) return false;
             bool auxiliary = useAuxiliary;
             if (useAuxiliary)
             {
@@ -498,7 +498,7 @@ namespace AirportFlow
         public bool CanBuildGate(int node, bool medium, bool large = false)
         {
             int cost = GateCost(medium, large);
-            if (Ended || Mission != null || (large && Growth < AirportStage.International) || !BuildableTerrain(node) || Y(node) > 6 || GateAt(node) != null ||
+            if (Ended || !GateToolsAvailable || (large && Growth < AirportStage.International) || !BuildableTerrain(node) || Y(node) > 6 || GateAt(node) != null ||
                 adjacent[node]?.Count != 1 || Data.budget < cost) return false;
             foreach (var flight in Data.flights)
                 if (flight.node == node || flight.next == node || flight.route.Contains(node)) return false;
@@ -561,7 +561,11 @@ namespace AirportFlow
                 if (!FindDepartureRoute(gate.node, gate.owner, scratchRoute, out _, out _, key, direction))
                     return false;
             }
-            if (direction < 0) Data.taxiways.Remove(edge);
+            if (direction < 0)
+            {
+                Data.taxiways.Remove(edge);
+                if (WorkshopDesign) Data.budget = Math.Min(AirportBlueprint.BuildBudget, Data.budget + AirportBalance.TaxiwayCost);
+            }
             else edge.direction = direction;
             IndexLayout();
             foreach (var update in updates)
@@ -732,21 +736,22 @@ namespace AirportFlow
             int reward = (flight.large ? AirportBalance.LargeReward : flight.medium ? AirportBalance.MediumReward : AirportBalance.SmallReward) + (Data.time - flight.readyAt < 32 ? 25 : 0);
             Data.score += reward;
             Data.rating = Math.Min(100, Data.rating + AirportBalance.CompletionRatingRecovery);
-            if (Mission == null) Data.budget += flight.large ? 3 : flight.medium ? 2 : 1;
-            else RecordMissionDeparture(flight);
-            if (Mission == null && Data.flightsHandled % AirportBalance.RewardInterval == 0) Data.reward = true;
+            if (Mission == null && !IsWorkshop) Data.budget += flight.large ? 3 : flight.medium ? 2 : 1;
+            else if (Mission != null) RecordMissionDeparture(flight);
+            if (Mission == null && !IsWorkshop && Data.flightsHandled % AirportBalance.RewardInterval == 0) Data.reward = true;
             Emit(flight.Code + " departed  +" + reward);
             Cue?.Invoke(AirportCue.Departure);
-            if (Mission == null && Data.flightsHandled == AirportBalance.FirstAutomationFlight) Emit("Auto dispatch unlocked. Open Control in the menu.");
+            if (Mission == null && !IsWorkshop && Data.flightsHandled == AirportBalance.FirstAutomationFlight) Emit("Auto dispatch unlocked. Open Control in the menu.");
         }
 
         public void Tick()
         {
-            if (Ended || Data.reward || MissionFinished || CampaignCleared) return;
+            if (Ended || Data.reward || MissionFinished || CampaignCleared || WorkshopDesign || WorkshopTrialFinished) return;
             const float dt = Step;
-            Data.time += dt;
+            Data.time = WorkshopTraffic == null ? Data.time + dt : Math.Min(WorkshopSchedule.Duration, Data.time + dt);
             if (RunwayOccupied) RunwayBusySeconds += dt;
-            if (Mission == null)
+            if (WorkshopTraffic != null) AdvanceWorkshopDemand();
+            else if (Mission == null)
             {
                 UpdateGrowth();
                 AdvanceEvents();
@@ -818,7 +823,7 @@ namespace AirportFlow
             }
             ApplyOperatingStress(dt);
             Data.rating = Math.Max(0, Data.rating);
-            if (!Ended && !Data.reward && !MissionFinished)
+            if (!Ended && !Data.reward && !MissionFinished && !WorkshopTrialFinished)
             {
                 ScheduleRunway(false);
                 if (Data.auxiliaryRunway) ScheduleRunway(true);

@@ -20,7 +20,8 @@ namespace AirportFlow
         public RectTransform Safe { get; }
         public RectTransform Markers { get; }
         private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot, homeCard, homeActions, difficultyChoices, stageChoices, missionChoices;
-        private readonly Button continueGame;
+        private readonly Button continueGame, workshopTestButton;
+        private readonly InputField workshopNameField;
         private readonly Text currentRun;
         private readonly Image newGameGraphic;
         private readonly Text[] missionStatuses = new Text[AirportMission.Selectable.Length];
@@ -194,6 +195,9 @@ namespace AirportFlow
             MakeButton(Right(footer, 6, 0, 108, 106), "FIT", session.ResetMap, false, out _);
             focusButton = MakeButton(Box(footer, "Focus aircraft", 482, 0, 142, 106, 0, .5f),
                 "LOCATE", session.FocusSelected, true, out _);
+            workshopTestButton = MakeButton(Right(footer, 132, 0, 220, 106), "TEST FLIGHTS",
+                session.ChooseWorkshopSchedules, false, out _);
+            workshopTestButton.gameObject.SetActive(false);
             best = Label(Right(footer, 133, -4, 192, 38), "", 16, TextAnchor.MiddleRight, InkSoft, true);
             draftPanel = Box(operationHud, "Construction confirmation", 0, 219, 512, 164, .5f, 0);
             Panel(draftPanel, Paper, true, 19);
@@ -253,8 +257,9 @@ namespace AirportFlow
             homeActions.pivot = new Vector2(0, 1);
             var newGame = MakeButton(HomeRow(homeActions, "New game", 0, 86), "NEW GAME", session.AskRestart, false, out _);
             newGameGraphic = (Image)newGame.targetGraphic;
-            MakeButton(HomeRow(homeActions, "Missions", 100, 86), "MISSIONS", session.OpenMissions, true, out _);
-            MakeButton(HomeRow(homeActions, "Settings", 200, 86), "SETTINGS", () => session.ShowMenu(true), true, out _);
+            MakeButton(HomeRow(homeActions, "My airports", 100, 86), "MY AIRPORTS", () => session.OpenWorkshop(false), true, out _);
+            MakeButton(HomeRow(homeActions, "Missions", 200, 86), "MISSIONS", session.OpenMissions, true, out _);
+            MakeButton(HomeRow(homeActions, "Settings", 300, 86), "SETTINGS", () => session.ShowMenu(true), true, out _);
 
             modalRoot = Rect(Safe, "Session overlay");
             modalFade = modalRoot.gameObject.AddComponent<CanvasGroup>();
@@ -286,7 +291,10 @@ namespace AirportFlow
                 airportProgress[i] = Label(Box(box, "Airport clears", -14, 17, 145, 22, 1, .5f),
                     "", 14, TextAnchor.MiddleRight, InkSoft, true);
             }
-            var cancelMap = Box(mapChoices, "Back from airport selection", 24, -474, 572, 91, 0, 1);
+            var customMap = Box(mapChoices, "Choose a custom airport", 315, -474, 281, 91, 0, 1);
+            customMap.pivot = new Vector2(0, 1);
+            MakeButton(customMap, "MY AIRPORTS", () => session.OpenWorkshop(true), false, out _);
+            var cancelMap = Box(mapChoices, "Back from airport selection", 24, -474, 281, 91, 0, 1);
             cancelMap.pivot = new Vector2(0, 1);
             MakeButton(cancelMap, "BACK", session.ExitAirportSelection, false, out _);
             mapChoices.gameObject.SetActive(false);
@@ -354,6 +362,20 @@ namespace AirportFlow
             missionBack.pivot = new Vector2(0, 1);
             MakeButton(missionBack, "BACK", () => session.ShowMenu(false), false, out _);
             missionChoices.gameObject.SetActive(false);
+
+            var workshopNameBox = Box(modalCard, "New airport name", 24, -108, 572, 60, 0, 1);
+            workshopNameBox.pivot = new Vector2(0, 1);
+            var inputPlate = Panel(workshopNameBox, ColorOf("#e6edf1"), true, 10);
+            workshopNameField = workshopNameBox.gameObject.AddComponent<InputField>();
+            workshopNameField.targetGraphic = inputPlate;
+            workshopNameField.characterLimit = AirportBlueprint.NameLimit;
+            var nameText = Label(Box(workshopNameBox, "Entered name", 16, 0, 540, 55, 0, .5f),
+                "", 22, TextAnchor.MiddleLeft, Ink);
+            nameText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            workshopNameField.textComponent = nameText;
+            workshopNameField.placeholder = Label(Box(workshopNameBox, "Name placeholder", 16, 0, 540, 55, 0, .5f),
+                "Airport name (optional)", 22, TextAnchor.MiddleLeft, InkSoft);
+            workshopNameField.gameObject.SetActive(false);
             modalRoot.gameObject.SetActive(false);
         }
 
@@ -654,7 +676,8 @@ namespace AirportFlow
             Set(time, Clock(data.time));
             PaintStage(model);
             Set(best, "SCORE " + data.score + "   /   BEST " + Mathf.Max(session.Best, data.score));
-            best.gameObject.SetActive(model.Mission == null && Safe.rect.width > 1000 && session.Mode != AirportSession.Tool.Gate);
+            workshopTestButton.gameObject.SetActive(model.WorkshopDesign);
+            best.gameObject.SetActive(model.Mission == null && !model.IsWorkshop && Safe.rect.width > 1000 && session.Mode != AirportSession.Tool.Gate);
             focusButton.gameObject.SetActive(session.Mode == AirportSession.Tool.Inspect && model.FindFlight(session.Selected) != null);
             draftPanel.gameObject.SetActive(session.HasDraft && !session.Modal);
             Set(draftText, session.DraftLabel);
@@ -723,7 +746,9 @@ namespace AirportFlow
             Set(gateKind, (session.LargeGate ? "LARGE   " : session.MediumGate ? "MEDIUM   " : "SMALL   ") + model.GateCost(session.MediumGate, session.LargeGate));
             status.transform.parent.gameObject.SetActive(!session.HasDraft);
             if (Time.unscaledTime >= hintUntil || session.HasDraft) hint.transform.parent.gameObject.SetActive(false);
-            string fallback = session.Mode == AirportSession.Tool.Build ?
+            string fallback = session.WorkshopMessage != null && model.IsWorkshop ? session.WorkshopMessage :
+                model.WorkshopDesign && session.Mode == AirportSession.Tool.Inspect ? "Use Taxiway, Add Gate or Facilities to build. Test Flights when ready." :
+                session.Mode == AirportSession.Tool.Build ?
                 (model.Mission?.AllowsTaxiwayWork == true ?
                     (model.MissionObjectiveProgress == 0 ? "Build a short loop around the red closure" : "Detour open  •  Switch to Inspect to assign aircraft") :
                     "Drag on the grid to connect a taxiway") :
@@ -759,7 +784,7 @@ namespace AirportFlow
             bool canResume = session.CanContinue;
             continueGame.gameObject.SetActive(canResume);
             currentRun.transform.parent.gameObject.SetActive(canResume);
-            homeCard.sizeDelta = new Vector2(600, canResume ? 650 : 508);
+            homeCard.sizeDelta = new Vector2(600, canResume ? 750 : 608);
             homeActions.anchoredPosition = new Vector2(0, canResume ? -340 : -198);
             newGameGraphic.color = ColorOf(canResume ? "#e6edf1" : "#efd498");
             if (canResume)
@@ -798,6 +823,15 @@ namespace AirportFlow
 
         private void PaintStage(AirportModel model)
         {
+            if (model.IsWorkshop)
+            {
+                Set(stageTitle, model.WorkshopDesign ? "MY AIRPORT  ·  DESIGN" : "TEST  ·  " + model.WorkshopTraffic.Title);
+                Set(stageProgress, model.WorkshopDesign ? model.ConnectedStageGates() + "/" + model.Data.gates.Count + " CONNECTED GATES" :
+                    Clock(WorkshopSchedule.Duration - model.Data.time) + " LEFT  ·  " + model.Data.flightsHandled + " DEPARTED");
+                stageFill.anchorMax = new Vector2(model.WorkshopDesign ? (float)model.ConnectedStageGates() / model.Data.gates.Count :
+                    Mathf.Clamp01(model.Data.time / WorkshopSchedule.Duration), 1);
+                return;
+            }
             if (model.Mission != null)
             {
                 int target = model.Mission.Arrivals.Length;
@@ -970,7 +1004,8 @@ namespace AirportFlow
             bool open = (flight != null || gate != null || taxiway != null) && !HasMapAction(flight);
             infoPanel.gameObject.SetActive(open);
             if (!open) return;
-            infoPanel.sizeDelta = new Vector2(250, taxiway == null ? 88 : 290);
+            bool canRemoveGate = gate != null && model.WorkshopDesign && model.Data.gates.Count > 2;
+            infoPanel.sizeDelta = new Vector2(250, taxiway != null && model.TaxiwayToolsAvailable ? 290 : canRemoveGate ? 140 : 88);
             if (flight != null)
             {
                 string status = State(flight);
@@ -991,10 +1026,12 @@ namespace AirportFlow
                 var occupant = model.FindFlight(gate.owner);
                 Set(selection, model.GateLabel(gate) + "  /  " + (occupant != null ? State(occupant) :
                     model.GateConnected(gate) ? "Available" : "Disconnected"));
+                if (canRemoveGate) Detail(0, "REMOVE GATE", session.RemoveWorkshopStand);
             }
             else
             {
                 Set(selection, "Taxiway direction");
+                if (!model.TaxiwayToolsAvailable) return;
                 Detail(0, "TWO WAY", () => session.EditDirection(0));
                 Detail(1, DirectionLabel(taxiway.a, taxiway.b), () => session.EditDirection(1));
                 Detail(2, DirectionLabel(taxiway.b, taxiway.a), () => session.EditDirection(2));
@@ -1060,7 +1097,7 @@ namespace AirportFlow
             int requiredStage = AirportModel.FacilityStage(facility);
             int cost = AirportModel.FacilityCost(facility);
             string status = model.HasFacility(facility) ? "OPEN" :
-                model.StageIndex + 1 < requiredStage ? "STAGE " + requiredStage :
+                !model.WorkshopDesign && model.StageIndex + 1 < requiredStage ? "STAGE " + requiredStage :
                 facility == AirportFacility.TerminalC && model.TerminalCount < 2 ? "OPEN TERMINAL B FIRST" :
                 model.Data.budget < cost ? "NEED " + cost + " BUILD" : cost + " BUILD";
             ModalAction(index, name + "   /   " + status,
@@ -1086,8 +1123,8 @@ namespace AirportFlow
                 " runways\nTerminal B serves the west apron. Terminal C serves the east apron.");
             PaintFacility(model, AirportFacility.TerminalB, 0);
             PaintFacility(model, AirportFacility.TerminalC, 1);
-            PaintFacility(model, AirportFacility.DepartureRunway, 2);
-            ModalAction(3, "RETURN TO OPERATIONS", () => session.ShowMenu(false));
+            if (!model.WorkshopDesign) PaintFacility(model, AirportFacility.DepartureRunway, 2);
+            ModalAction(model.WorkshopDesign ? 2 : 3, "BACK", () => session.ShowMenu(false));
         }
 
         private void PaintDifficultyPicker()
@@ -1180,6 +1217,71 @@ namespace AirportFlow
             ModalAction(1, "MAIN MENU", session.ReturnHome);
         }
 
+        public void ResetWorkshopName() => workshopNameField.SetTextWithoutNotify("");
+
+        private void PaintWorkshopPicker(AirportModel model)
+        {
+            switch (session.WorkshopScreen)
+            {
+                case WorkshopPage.Airports:
+                    modalCard.sizeDelta = new Vector2(620, 630);
+                    Set(modalHeading, "My airports");
+                    Set(modalBody, "Open a saved airfield or build in an empty slot.");
+                    for (int i = 0; i < AirportBlueprint.SlotCount; i++)
+                    {
+                        int slot = i;
+                        var airport = session.WorkshopAt(slot);
+                        string name = airport == null ? "+   NEW AIRPORT   " + (slot + 1) :
+                            airport.name + "   ·   " + (airport.layout.site == AirportSite.Flat ? "FLATLAND" : "ISLAND");
+                        ModalAction(i, name, () => session.SelectWorkshopSlot(slot));
+                    }
+                    ModalAction(3, "BACK", session.BackFromWorkshopPicker);
+                    break;
+                case WorkshopPage.Create:
+                    modalCard.sizeDelta = new Vector2(620, 526);
+                    Set(modalHeading, "Build an airport");
+                    Set(modalBody, "Name your airport and choose its site.");
+                    ModalAction(0, "FLATLAND   ·   ROOM TO EXPAND", () => session.CreateWorkshopAirport(workshopNameField.text, AirportSite.Flat));
+                    ModalAction(1, "ISLAND   ·   NARROW APRON", () => session.CreateWorkshopAirport(workshopNameField.text, AirportSite.Kansai));
+                    ModalAction(2, "BACK", session.BackFromWorkshopPicker);
+                    break;
+                case WorkshopPage.Schedules:
+                    modalCard.sizeDelta = new Vector2(620, 630);
+                    bool ready = model.WorkshopTrialFinished || model.WorkshopReady;
+                    Set(modalHeading, "Test flights");
+                    Set(modalBody, session.WorkshopMessage ?? (ready ?
+                        "Each schedule runs for 5 minutes with auto dispatch.\nRepeat a schedule to compare your results." :
+                        "Connect every gate to arrivals and departures, and keep at least one medium stand."));
+                    for (int i = 0; i < WorkshopSchedule.All.Length; i++)
+                    {
+                        int index = i;
+                        ModalAction(i, WorkshopSchedule.All[i].Title + "   ·   " + WorkshopSchedule.All[i].Arrivals.Length + " ARRIVALS",
+                            ready ? (Action)(() => session.StartWorkshopTrial(index)) : null);
+                    }
+                    ModalAction(3, "BACK", session.BackFromWorkshopSchedules);
+                    break;
+            }
+        }
+
+        private void PaintWorkshopResult(AirportModel model)
+        {
+            modalCard.sizeDelta = new Vector2(620, 630);
+            var result = model.ReadWorkshopResult();
+            var previous = session.PreviousWorkshopRun;
+            Set(modalHeading, result.recorded ? "Test flight report" : "Test ended early");
+            string numbers = result.departures + " departed  ·  " + result.diversions + " diverted  ·  " +
+                Clock(result.taxiWait) + " taxiway wait";
+            string comparison = previous != null && previous.recorded && result.recorded ?
+                "Previous → now: " + previous.departures + " → " + result.departures + " departures  ·  " +
+                Clock(previous.taxiWait) + " → " + Clock(result.taxiWait) + " wait" :
+                result.recorded ? "Repeat this schedule to compare changes." : "Rating reached zero before the five-minute mark.";
+            Set(modalBody, numbers + "\n" + comparison + (session.WorkshopMessage == null ? "" : "\n" + session.WorkshopMessage));
+            ModalAction(0, "EDIT LAYOUT", session.EditWorkshopLayout);
+            ModalAction(1, "CHOOSE TEST SCHEDULE", session.ChooseWorkshopSchedules);
+            ModalAction(2, "MY AIRPORTS", session.ReturnToWorkshopAirports);
+            ModalAction(3, "MAIN MENU", session.ReturnHome);
+        }
+
         private void PaintModal(AirportModel model)
         {
             bool overlayOpen = session.Home ? session.Menu : session.Modal;
@@ -1188,6 +1290,7 @@ namespace AirportFlow
             difficultyChoices.gameObject.SetActive(overlayOpen && session.DifficultyPicker);
             stageChoices.gameObject.SetActive(overlayOpen && session.StagePicker);
             missionChoices.gameObject.SetActive(overlayOpen && session.MissionPicker);
+            workshopNameField.gameObject.SetActive(overlayOpen && session.WorkshopScreen == WorkshopPage.Create);
             if (overlayOpen && !modalWasOpen && Application.isPlaying) modalFade.alpha = 0;
             modalWasOpen = overlayOpen;
             if (!overlayOpen) return;
@@ -1204,6 +1307,16 @@ namespace AirportFlow
             }
             modalHeading.fontSize = 35;
             modalCard.sizeDelta = new Vector2(620, model.Ended || model.Data.reward || session.ConfirmRestart || session.TrafficMenu ? 630 : 741);
+            if (session.WorkshopScreen != WorkshopPage.None)
+            {
+                PaintWorkshopPicker(model);
+                return;
+            }
+            if (model.WorkshopTrialFinished)
+            {
+                PaintWorkshopResult(model);
+                return;
+            }
             if (session.SitePicker)
             {
                 modalCard.sizeDelta = new Vector2(620, 590);
@@ -1358,6 +1471,20 @@ namespace AirportFlow
                     ModalAction(2, "GATE POLICY   /   " + (model.Data.gatePolicy == GatePolicy.ProtectMedium ? "PROTECT MEDIUM" : "QUICK TURNAROUND"), session.CycleGatePolicy);
                 ModalAction(3, "DEVICE & UPDATES", () => session.ShowUpdates(true));
                 ModalAction(4, "BACK", () => session.ShowControls(false));
+                return;
+            }
+            if (model.IsWorkshop)
+            {
+                modalCard.sizeDelta = new Vector2(620, 526);
+                Set(modalHeading, session.WorkshopName);
+                Set(modalBody, session.WorkshopMessage ?? (model.WorkshopDesign ?
+                    "Layout changes save to this slot. Test a schedule when ready." :
+                    "Return to the trial or go back to the saved layout."));
+                ModalAction(0, model.WorkshopDesign ? "TEST FLIGHTS" : "RETURN TO TEST",
+                    model.WorkshopDesign ? (Action)session.ChooseWorkshopSchedules : () => session.ShowMenu(false));
+                ModalAction(1, model.WorkshopDesign ? "CONTINUE DESIGN" : "EDIT LAYOUT",
+                    model.WorkshopDesign ? (Action)(() => session.ShowMenu(false)) : session.EditWorkshopLayout);
+                ModalAction(2, model.WorkshopDesign ? "SAVE & MY AIRPORTS" : "MY AIRPORTS", session.ReturnToWorkshopAirports);
                 return;
             }
             Set(modalHeading, "AIRPORT FLOW");

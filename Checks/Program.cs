@@ -279,6 +279,75 @@ static void DispatchChallenge(AirportModel operation, bool protectMedium)
     }
 }
 
+foreach (var terrain in new[] { AirportSite.Flat, AirportSite.Kansai })
+{
+    var design = OpenWorkshopLayout(NewWorkshopLayout(terrain));
+    Check(design.WorkshopReady && design.Data.flights.Count == 0 && !design.RemoveWorkshopGate(1),
+        "both workshop sites have a usable two-gate starter layout");
+    Advance(design, 10);
+    Check(design.Data.time == 0 && design.Data.flights.Count == 0,
+        "design time and aircraft stay frozen until a schedule starts");
+
+    var startingTraffic = RunWorkshop(design, WorkshopSchedule.All[2]).ReadWorkshopResult();
+    var workshopPath = new List<int>();
+    int linkCost = design.Plan(Node(18, 7), Node(18, 5), workshopPath);
+    Check(linkCost > 0 && design.BuildTaxiway(workshopPath, linkCost) && design.BuildGate(Node(18, 5), true) &&
+        design.BuildFacility(AirportFacility.TerminalB) && !design.CanBuildFacility(AirportFacility.DepartureRunway),
+        "the workshop can place more stands and terminals, with one fixed runway");
+    Check(design.EditTaxiway(EdgeKey(Exit, Node(20, 9)), -1) &&
+        StartWorkshopTrial(design, WorkshopSchedule.All[0]) == null,
+        "an incomplete taxi network is editable but cannot launch a test");
+    linkCost = design.Plan(Exit, Node(20, 9), workshopPath);
+    Check(design.BuildTaxiway(workshopPath, linkCost) && design.WorkshopReady, "repair restores trial eligibility");
+
+    var blueprint = new AirportBlueprint { name = AirportBlueprint.NameOrDefault("  My layout  ", 0), layout = design.SnapshotWorkshopLayout() };
+    blueprint.InitializeResults();
+    Check(blueprint.IsValid() && blueprint.name == "My layout", "blueprint records the edited, named layout");
+    foreach (var schedule in WorkshopSchedule.All)
+    {
+        var firstTrial = RunWorkshop(design, schedule);
+        var second = RunWorkshop(design, schedule);
+        var report = firstTrial.ReadWorkshopResult();
+        var repeat = second.ReadWorkshopResult();
+        Check(firstTrial.Data.nextId == second.Data.nextId && report.departures == repeat.departures &&
+            report.diversions == repeat.diversions && report.taxiWait == repeat.taxiWait,
+            "replaying a fixed schedule yields identical results under automatic dispatch");
+        Check(!firstTrial.Data.reward && firstTrial.Data.budget == design.Data.budget && !firstTrial.GateToolsAvailable && !firstTrial.TaxiwayToolsAvailable &&
+            design.Data.flights.Count == 0 && design.Data.time == 0, "a trial never changes the layout or grants campaign rewards");
+        if (schedule == WorkshopSchedule.All[2])
+            Check(startingTraffic.departures != report.departures || startingTraffic.taxiWait != report.taxiWait,
+                "checking the same peak schedule on two layouts records the effect of the new stand and west terminal");
+        if (schedule == WorkshopSchedule.All[0])
+        {
+            Check(report.recorded && report.departures >= 4 && firstTrial.Data.time == WorkshopSchedule.Duration,
+                "the starting airfield can run five minutes of small-aircraft traffic");
+            blueprint.previousRuns[0] = report;
+        }
+    }
+    string payload = JsonSerializer.Serialize(blueprint, contentOptions);
+    var savedBlueprint = JsonSerializer.Deserialize<AirportBlueprint>(payload, contentOptions);
+    Check(savedBlueprint.IsValid() && savedBlueprint.previousRuns[0].recorded && !savedBlueprint.previousRuns[1].recorded &&
+        savedBlueprint.layout.gates.Count == 3 && savedBlueprint.layout.extraTerminals == 1,
+        "the slot can restore its plan and stores trial statistics separately per schedule");
+    Check(design.RemoveWorkshopGate(3) && blueprint.layout.gates.Count == 3 && design.Data.gates.Count == 2 &&
+        IsValidSave(design.Data), "removing a gate refunds it and doesn't mutate the saved snapshot");
+    savedBlueprint.version++;
+    Check(!savedBlueprint.IsValid(), "incompatible blueprint revisions are ignored");
+}
+Console.WriteLine("PASS workshop terrain, design tools, trial eligibility, six fixed schedule runs and replay, layout and result serialization");
+
+static AirportModel RunWorkshop(AirportModel design, WorkshopSchedule schedule)
+{
+    var trial = StartWorkshopTrial(design, schedule);
+    for (int i = 0; i < 6100 && !trial.WorkshopTrialFinished; i++)
+    {
+        trial.Tick();
+        if (i % 20 == 0) Check(IsValidSave(trial.Data), "workshop traffic reservation invariant");
+    }
+    Check(trial.WorkshopTrialFinished && trial.Data.flightsHandled > 0, "the trial stops and processes real aircraft");
+    return trial;
+}
+
 var model = new AirportModel(42);
 Check(model.Assign(1, 1), "first flight assignment");
 Check(!model.Assign(model.Spawn(true, true).id, 1), "reserved gate");

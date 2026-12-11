@@ -56,7 +56,8 @@ namespace AirportFlow
         };
 
         internal bool CanBuildFacility(AirportFacility facility) =>
-            !Ended && Mission == null && !Data.reward && !HasFacility(facility) && StageIndex + 1 >= FacilityStage(facility) &&
+            !Ended && GateToolsAvailable && !Data.reward && !HasFacility(facility) &&
+            (WorkshopDesign ? facility != AirportFacility.DepartureRunway : StageIndex + 1 >= FacilityStage(facility)) &&
             Data.budget >= FacilityCost(facility) && (facility != AirportFacility.TerminalC || TerminalCount >= 2);
 
         internal bool BuildFacility(AirportFacility facility)

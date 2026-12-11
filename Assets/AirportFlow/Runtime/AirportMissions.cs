@@ -93,8 +93,8 @@ namespace AirportFlow
             (Ended || Data.time >= Mission.Deadline || Data.flightsHandled + Data.diversions >= Mission.Arrivals.Length);
         internal bool MissionCleared => MissionFinished && !Ended && Data.flightsHandled == Mission.Arrivals.Length &&
             MissionObjectiveProgress >= Mission.Target;
-        internal bool TaxiwayToolsAvailable => Mission == null || Mission.AllowsTaxiwayWork;
-        internal bool GateToolsAvailable => Mission == null;
+        internal bool TaxiwayToolsAvailable => WorkshopTraffic == null && (Mission == null || Mission.AllowsTaxiwayWork);
+        internal bool GateToolsAvailable => Mission == null && WorkshopTraffic == null;
         internal int MissionObjectiveProgress => Mission.Objective == MissionObjective.TaxiwayDetour
             ? (ConnectedStageGates() == Data.gates.Count ? 1 : 0) : missionProgress.CompletedObjective;
         internal float MissionClearanceDelay => missionProgress.SlowestClearance;
