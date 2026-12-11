@@ -32,9 +32,11 @@ namespace AirportFlow
         internal bool Menu { get; private set; }
         internal bool Home => activity.AtHome;
         internal bool DifficultyPicker { get; private set; }
+        internal bool StagePicker { get; private set; }
+        internal int NextStage { get; private set; }
         internal bool MissionBriefing { get; private set; }
         internal AirportDifficulty NextDifficulty { get; private set; } = AirportDifficulty.Relaxed;
-        internal bool CanContinue => activity.HasRun && !Model.Ended;
+        internal bool CanContinue => activity.HasRun && !Model.Ended && !Model.CampaignCleared;
         internal bool PauseMenu { get; private set; }
         internal bool ControlMenu { get; private set; }
         internal bool FacilityMenu { get; private set; }
@@ -54,7 +56,7 @@ namespace AirportFlow
         internal AirportSite NextSite { get; private set; }
         internal string SiteHint => AirportContent.SiteHint(NextSite);
         internal bool CanAutoStart { get; private set; }
-        internal bool Modal => Home || PauseMenu || Menu || Model.Ended || Model.MissionFinished || Model.Data.reward;
+        internal bool Modal => Home || PauseMenu || Menu || Model.Ended || Model.MissionFinished || Model.CampaignCleared || Model.Data.reward;
         internal float Zoom => fittedSize / airportCamera.orthographicSize;
         internal bool HasDraft => draftTool.HasValue;
         internal string DraftLabel => draftTool == Tool.Remove ? "Remove selected taxiway?" :
@@ -245,10 +247,10 @@ namespace AirportFlow
                     if (clearedStage)
                     {
                         hud.ShowStageClear(stage + 1, currentStage);
-                        RecordAirportClear();
                     }
+                    if (Model.CampaignCleared) RecordStageClear();
                     if (completedFlight && Model.Mission == null) TrackBest();
-                    if (Model.Ended || Model.MissionFinished || Model.Data.reward)
+                    if (Model.Ended || Model.MissionFinished || Model.CampaignCleared || Model.Data.reward)
                     {
                         clock.Reset();
                         CancelGesture();
@@ -821,26 +823,56 @@ namespace AirportFlow
             hud.Refresh();
         }
 
-        internal int ClearedDifficulties(AirportSite site) => AirportCampaign.ClearCount(
-            PlayerPrefs.GetInt(AirportCampaign.ProgressKey(site), 0));
+        internal int ClearedStages(AirportSite site) => AirportCampaign.ClearCount(
+            PlayerPrefs.GetInt(AirportCampaign.ProgressKey(site), 0),
+            PlayerPrefs.GetInt(AirportCampaign.LegacyProgressKey(site), 0));
 
-        private void RecordAirportClear()
+        private void RecordStageClear()
         {
-            int previous = ClearedDifficulties(Model.Data.site);
+            int previous = ClearedStages(Model.Data.site);
             int cleared = AirportCampaign.RecordClear(previous, Model);
             if (cleared <= previous) return;
             PlayerPrefs.SetInt(AirportCampaign.ProgressKey(Model.Data.site), cleared);
             PlayerPrefs.Save();
-            hud.Highlight(cleared == AirportCampaign.Difficulties.Length ? "ALL DIFFICULTIES CLEARED" :
-                AirportCampaign.Label(AirportCampaign.Difficulties[cleared]).ToUpperInvariant() + " UNLOCKED");
         }
 
         internal void SelectDifficulty(AirportDifficulty difficulty)
         {
-            if (!DifficultyPicker || !AirportCampaign.IsUnlocked(ClearedDifficulties(NextSite), difficulty)) return;
+            if (!DifficultyPicker || !AirportCampaign.IsUnlocked(ClearedStages(NextSite), AirportCampaign.FirstStage(difficulty))) return;
             NextDifficulty = difficulty;
             DifficultyPicker = false;
+            StagePicker = true;
+            hud.Refresh();
+        }
+
+        internal void SelectStage(int stage)
+        {
+            if (!StagePicker || !AirportCampaign.IsUnlocked(ClearedStages(NextSite), stage) ||
+                AirportCampaign.Difficulty(stage) != NextDifficulty) return;
+            NextStage = stage;
+            StagePicker = false;
             ConfirmRestart = true;
+            hud.Refresh();
+        }
+
+        internal void SelectEndless()
+        {
+            if (!StagePicker || !AirportCampaign.IsUnlocked(ClearedStages(NextSite), AirportCampaign.FirstStage(NextDifficulty))) return;
+            NextStage = 0;
+            StagePicker = false;
+            ConfirmRestart = true;
+            hud.Refresh();
+        }
+
+        internal void ChooseNextStage()
+        {
+            int stage = Model.Data.campaignStage + 1;
+            if (!Model.CampaignCleared || !AirportCampaign.IsUnlocked(ClearedStages(Model.Data.site), stage)) return;
+            NextSite = Model.Data.site;
+            NextDifficulty = AirportCampaign.Difficulty(stage);
+            NextStage = stage;
+            ConfirmRestart = true;
+            Menu = true;
             hud.Refresh();
         }
 
@@ -900,7 +932,7 @@ namespace AirportFlow
         {
             if (visible) CancelDraft();
             Menu = visible;
-            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = DifficultyPicker = MissionBriefing = false;
+            AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu = ConfirmRestart = SitePicker = DifficultyPicker = StagePicker = MissionBriefing = false;
             PendingFacility = null;
             CancelGesture();
             hud.Refresh();
@@ -1007,22 +1039,34 @@ namespace AirportFlow
 
         internal void ReopenAirportPicker()
         {
-            ConfirmRestart = DifficultyPicker = false;
+            ConfirmRestart = DifficultyPicker = StagePicker = false;
             SitePicker = true;
             hud.Refresh();
         }
 
         internal void ReopenDifficultyPicker()
         {
-            ConfirmRestart = false;
+            ConfirmRestart = StagePicker = false;
             DifficultyPicker = true;
+            hud.Refresh();
+        }
+
+        internal void ReopenStagePicker()
+        {
+            ConfirmRestart = false;
+            StagePicker = true;
             hud.Refresh();
         }
 
         internal void Restart()
         {
-            if (ConfirmRestart && !AirportCampaign.IsUnlocked(ClearedDifficulties(NextSite), NextDifficulty)) return;
-            var airport = ConfirmRestart ? NewModel(NextSite, NextDifficulty) : NewModel(Model.Data.site, Model.Data.difficulty);
+            var site = ConfirmRestart ? NextSite : Model.Data.site;
+            int stage = ConfirmRestart ? NextStage : Model.Data.campaignStage;
+            if (stage > 0 && !AirportCampaign.IsUnlocked(ClearedStages(site), stage)) return;
+            var difficulty = ConfirmRestart ? NextDifficulty : Model.Data.difficulty;
+            if (ConfirmRestart && stage == 0 && !AirportCampaign.IsUnlocked(ClearedStages(site), AirportCampaign.FirstStage(difficulty))) return;
+            var airport = stage > 0 ? AirportModel.StartCampaignStage(unchecked((int)DateTime.UtcNow.Ticks), site, stage) :
+                NewModel(site, difficulty);
             activity.MarkRunStarted();
             SwitchOperation(airport, startPaused: true);
             hud.Refresh();
@@ -1044,7 +1088,7 @@ namespace AirportFlow
             CanAutoStart = Paused = startPaused;
             activity.OpenOperation();
             PauseMenu = AudioMenu = TrafficMenu = ControlMenu = UpdatesMenu = FacilityMenu =
-                ConfirmRestart = SitePicker = DifficultyPicker = MissionBriefing = Menu = false;
+                ConfirmRestart = SitePicker = DifficultyPicker = StagePicker = MissionBriefing = Menu = false;
             PendingFacility = null;
             TrafficStudy = new TrafficComparison();
             LargeGate = MediumGate = false;

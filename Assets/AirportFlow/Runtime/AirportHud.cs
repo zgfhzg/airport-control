@@ -19,13 +19,15 @@ namespace AirportFlow
         private readonly AirportSession session;
         public RectTransform Safe { get; }
         public RectTransform Markers { get; }
-        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot, homeCard, homeActions, difficultyChoices;
+        private readonly RectTransform top, footer, modalRoot, modalCard, mapChoices, operationHud, homeRoot, homeCard, homeActions, difficultyChoices, stageChoices;
         private readonly Button continueGame;
         private readonly Text currentRun;
         private readonly Image newGameGraphic;
         private readonly Image[] airportCards = new Image[WorldAirports.Selectable.Length];
         private readonly Text[] airportProgress = new Text[WorldAirports.Selectable.Length];
         private readonly Button[] difficultyCards = new Button[AirportCampaign.Difficulties.Length];
+        private readonly Button[] stageCards = new Button[4];
+        private readonly Text[] stageNames = new Text[4], stageTargets = new Text[4], stageStates = new Text[4];
         private readonly Text[] difficultyStatus = new Text[AirportCampaign.Difficulties.Length];
         private readonly Text rating, time, score, budget, pauseLabel, speedLabel, runway, selection, hint, status, best, trafficLoad, points;
         private readonly Image timeIcon;
@@ -301,7 +303,7 @@ namespace AirportFlow
                 Label(Box(box, "Difficulty title", 22, 63, 295, 44, 0, .5f), AirportCampaign.Label(difficulty),
                     33, TextAnchor.MiddleLeft, Ink, true);
                 Label(Box(box, "Clear condition", 22, 14, 295, 34, 0, .5f),
-                    "Clear stage " + AirportCampaign.ClearStage(difficulty), 20, TextAnchor.MiddleLeft, InkSoft, true);
+                    "Stages " + AirportCampaign.FirstStage(difficulty) + "–" + AirportCampaign.LastStage(difficulty), 20, TextAnchor.MiddleLeft, InkSoft, true);
                 string description = difficulty == AirportDifficulty.Relaxed ? "More time to plan" :
                     difficulty == AirportDifficulty.Standard ? "Steady arrivals" : "Less holding time";
                 Label(Box(box, "Traffic profile", 22, -23, 295, 27, 0, .5f), description, 17, TextAnchor.MiddleLeft, InkSoft);
@@ -310,8 +312,29 @@ namespace AirportFlow
             }
             var difficultyBack = Box(difficultyChoices, "Choose another airport", 24, -420, 319, 90, 0, 1);
             difficultyBack.pivot = new Vector2(0, 1);
-            MakeButton(difficultyBack, "←   CHOOSE AIRPORT", session.ReopenAirportPicker, false, out _);
+            MakeButton(difficultyBack, "CHOOSE AIRPORT", session.ReopenAirportPicker, false, out _);
             difficultyChoices.gameObject.SetActive(false);
+            stageChoices = Rect(modalCard, "Airport stage selection");
+            for (int i = 0; i < stageCards.Length; i++)
+            {
+                int offset = i;
+                var box = Box(stageChoices, "Stage card " + (i + 1), 24 + 268 * i, -150, 254, 247, 0, 1);
+                box.pivot = new Vector2(0, 1);
+                stageCards[i] = MakeButton(box, "", () => session.SelectStage(AirportCampaign.FirstStage(session.NextDifficulty) + offset), false, out _);
+                stageNames[i] = Label(Box(box, "Stage number", 20, 54, 214, 58, 0, .5f),
+                    "", 40, TextAnchor.MiddleLeft, Ink, true);
+                stageTargets[i] = Label(Box(box, "Stage objective", 20, -8, 214, 32, 0, .5f),
+                    "", 20, TextAnchor.MiddleLeft, InkSoft, true);
+                stageStates[i] = Label(Box(box, "Stage status", 20, -74, 214, 38, 0, .5f),
+                    "", 16, TextAnchor.MiddleLeft, Ink, true);
+            }
+            var stageBack = Box(stageChoices, "Choose another difficulty", 24, -420, 319, 90, 0, 1);
+            stageBack.pivot = new Vector2(0, 1);
+            MakeButton(stageBack, "CHOOSE DIFFICULTY", session.ReopenDifficultyPicker, false, out _);
+            var endless = Box(stageChoices, "Endless operations", 777, -420, 319, 90, 0, 1);
+            endless.pivot = new Vector2(0, 1);
+            MakeButton(endless, "ENDLESS OPERATIONS", session.SelectEndless, false, out _);
+            stageChoices.gameObject.SetActive(false);
             modalRoot.gameObject.SetActive(false);
         }
 
@@ -753,6 +776,14 @@ namespace AirportFlow
                 stageFill.anchorMax = new Vector2((float)model.Data.flightsHandled / target, 1);
                 return;
             }
+            if (model.Data.campaignStage > 0)
+            {
+                int count = model.Data.flightsHandled, goal = model.CampaignGoal;
+                Set(stageTitle, "STAGE " + model.Data.campaignStage + "   ·   " + WorldAirports.Profile(model.Data.site).Code);
+                Set(stageProgress, count + " / " + goal + " DEPARTURES");
+                stageFill.anchorMax = new Vector2(Mathf.Clamp01((float)count / goal), 1);
+                return;
+            }
             var next = model.NextStageGoal;
             string location = WorldAirports.Profile(model.Data.site).Code ?? model.Growth.ToString().ToUpperInvariant();
             Set(stageTitle, next.HasValue ? "STAGE " + (model.StageIndex + 1) + "/" + AirportModel.StageCount +
@@ -1030,18 +1061,45 @@ namespace AirportFlow
         private void PaintDifficultyPicker()
         {
             var airport = WorldAirports.Profile(session.NextSite);
-            int cleared = session.ClearedDifficulties(session.NextSite);
+            int cleared = session.ClearedStages(session.NextSite);
             modalCard.sizeDelta = new Vector2(1120, 538);
             Set(modalHeading, airport.Code + "  ·  " + airport.Name);
-            Set(modalBody, "Choose a difficulty. Each clear unlocks the next here.");
+            Set(modalBody, "Choose a difficulty. Finish its stages to unlock the next.");
             for (int i = 0; i < difficultyCards.Length; i++)
             {
-                bool unlocked = AirportCampaign.IsUnlocked(cleared, AirportCampaign.Difficulties[i]);
+                var difficulty = AirportCampaign.Difficulties[i];
+                int first = AirportCampaign.FirstStage(difficulty), last = AirportCampaign.LastStage(difficulty);
+                bool unlocked = AirportCampaign.IsUnlocked(cleared, first);
                 difficultyCards[i].interactable = unlocked;
-                ((Image)difficultyCards[i].targetGraphic).color = ColorOf(i < cleared ? "#dae8df" : unlocked ? "#efd498" : "#e0e6eb");
-                string state = i < cleared ? "CLEARED  ·  REPLAY" : unlocked ? "AVAILABLE  ·  PLAY" :
-                    "LOCKED  ·  CLEAR " + AirportCampaign.Label(AirportCampaign.Difficulties[i - 1]).ToUpperInvariant();
+                ((Image)difficultyCards[i].targetGraphic).color = ColorOf(last <= cleared ? "#dae8df" : unlocked ? "#efd498" : "#e0e6eb");
+                string state = unlocked ? (Mathf.Clamp(cleared - first + 1, 0, last - first + 1) + "/" + (last - first + 1) + " STAGES CLEARED") :
+                    "LOCKED  ·  CLEAR STAGE " + (first - 1);
                 Set(difficultyStatus[i], state);
+            }
+        }
+
+        private void PaintStagePicker()
+        {
+            var difficulty = session.NextDifficulty;
+            var airport = WorldAirports.Profile(session.NextSite);
+            int first = AirportCampaign.FirstStage(difficulty), last = AirportCampaign.LastStage(difficulty);
+            int cleared = session.ClearedStages(session.NextSite);
+            modalCard.sizeDelta = new Vector2(1120, 538);
+            Set(modalHeading, airport.Code + "  ·  " + AirportCampaign.Label(difficulty));
+            Set(modalBody, "Choose a stage. Completed stages can be replayed.");
+            for (int i = 0; i < stageCards.Length; i++)
+            {
+                int stage = first + i;
+                var card = stageCards[i];
+                card.gameObject.SetActive(stage <= last);
+                if (stage > last) continue;
+                bool unlocked = AirportCampaign.IsUnlocked(cleared, stage);
+                card.interactable = unlocked;
+                ((Image)card.targetGraphic).color = ColorOf(stage <= cleared ? "#dae8df" : unlocked ? "#efd498" : "#e0e6eb");
+                Set(stageNames[i], "Stage " + stage);
+                Set(stageTargets[i], AirportCampaign.FlightGoal(stage) + " departures");
+                Set(stageStates[i], stage <= cleared ? "CLEARED  ·  REPLAY" : unlocked ? "AVAILABLE  ·  PLAY" :
+                    "LOCKED  ·  CLEAR " + (stage - 1));
             }
         }
 
@@ -1094,6 +1152,7 @@ namespace AirportFlow
             modalRoot.gameObject.SetActive(overlayOpen);
             mapChoices.gameObject.SetActive(overlayOpen && session.SitePicker);
             difficultyChoices.gameObject.SetActive(overlayOpen && session.DifficultyPicker);
+            stageChoices.gameObject.SetActive(overlayOpen && session.StagePicker);
             if (overlayOpen && !modalWasOpen && Application.isPlaying) modalFade.alpha = 0;
             modalWasOpen = overlayOpen;
             if (!overlayOpen) return;
@@ -1119,7 +1178,7 @@ namespace AirportFlow
                 {
                     var site = WorldAirports.Selectable[i];
                     airportCards[i].color = site == session.NextSite ? ColorOf("#efd498") : ColorOf("#e6edf1");
-                    Set(airportProgress[i], session.ClearedDifficulties(site) + "/" + AirportCampaign.Difficulties.Length + " CLEARED");
+                    Set(airportProgress[i], session.ClearedStages(site) + "/" + AirportModel.StageCount + " CLEARED");
                 }
                 return;
             }
@@ -1128,15 +1187,21 @@ namespace AirportFlow
                 PaintDifficultyPicker();
                 return;
             }
+            if (session.StagePicker)
+            {
+                PaintStagePicker();
+                return;
+            }
             if (session.ConfirmRestart)
             {
                 var airport = WorldAirports.Profile(session.NextSite);
-                Set(modalHeading, airport.Name);
+                bool endless = session.NextStage == 0;
+                Set(modalHeading, airport.Code + (endless ? "  ·  Endless" : "  ·  Stage " + session.NextStage));
                 Set(modalBody, session.SiteHint + "\n" + AirportCampaign.Label(session.NextDifficulty) +
-                    "  ·  Clear stage " + AirportCampaign.ClearStage(session.NextDifficulty) +
+                    (endless ? "  ·  Grow the airport continuously" : "  ·  Complete " + AirportCampaign.FlightGoal(session.NextStage) + " departures") +
                     (session.CanContinue ? ". Starting replaces the current game." : "."));
-                ModalAction(0, "START   " + airport.Code, session.Restart);
-                ModalAction(1, "CHANGE DIFFICULTY", session.ReopenDifficultyPicker);
+                ModalAction(0, endless ? "START ENDLESS" : "START STAGE " + session.NextStage, session.Restart);
+                ModalAction(1, "CHOOSE STAGE", session.ReopenStagePicker);
                 ModalAction(2, "CANCEL", session.ExitAirportSelection);
                 return;
             }
@@ -1150,6 +1215,20 @@ namespace AirportFlow
             {
                 modalCard.sizeDelta = new Vector2(620, 423);
                 PaintMissionResult(model);
+                return;
+            }
+            if (!session.Home && model.CampaignCleared)
+            {
+                modalCard.sizeDelta = new Vector2(620, 630);
+                int stage = model.Data.campaignStage;
+                bool hasNext = AirportCampaign.IsStage(stage + 1);
+                Set(modalHeading, "Stage " + stage + " cleared");
+                Set(modalBody, model.Data.flightsHandled + " departures  ·  " + model.Data.score + " points\n" +
+                    (hasNext ? "Stage " + (stage + 1) + " is available." : "All stages cleared at this airport."));
+                if (hasNext) ModalAction(0, "NEXT STAGE", session.ChooseNextStage);
+                ModalAction(hasNext ? 1 : 0, "REPLAY STAGE", session.Restart);
+                ModalAction(hasNext ? 2 : 1, "CHOOSE AIRPORT", session.AskRestart);
+                ModalAction(hasNext ? 3 : 2, "MAIN MENU", session.ReturnHome);
                 return;
             }
             if (!session.Home && model.Ended)

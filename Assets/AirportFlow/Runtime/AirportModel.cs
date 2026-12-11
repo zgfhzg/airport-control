@@ -65,6 +65,7 @@ namespace AirportFlow
         public AirportSite site;
         public AirportDifficulty difficulty;
         public AirportStage stage;
+        public int campaignStage;
         public AirportEvent airportEvent;
         public bool eventApplied;
         public int eventIndex;
@@ -124,6 +125,58 @@ namespace AirportFlow
         private static bool InBuildZone(int node) => ValidNode(node) && X(node) >= 3 && X(node) <= 22 && Y(node) >= 2 && Y(node) <= 9;
         internal static bool RunwayNode(int node) => node == Entry || node == Exit || node == AuxEntry;
         private static bool CanConnect(int node) => InBuildZone(node) || RunwayNode(node);
+
+        internal static AirportModel StartCampaignStage(int seed, AirportSite site, int stage)
+        {
+            var profile = WorldAirports.Profile(site);
+            if (profile.Code == null || !AirportCampaign.IsStage(stage))
+                throw new ArgumentOutOfRangeException(profile.Code == null ? nameof(site) : nameof(stage));
+            var data = NewAirport(seed, site, AirportCampaign.Difficulty(stage));
+            data.campaignStage = stage;
+            data.stage = AirportContent.Stages[stage - 1].Tier;
+            data.extraTerminals = stage >= FacilityStage(AirportFacility.TerminalC) ? 2 :
+                stage >= FacilityStage(AirportFacility.TerminalB) ? 1 : 0;
+
+            int standCount = data.stage == AirportStage.Hub ? 4 : data.stage == AirportStage.International ? 3 : 2;
+            int standY = Math.Min(6, profile.Spine - 1);
+            for (int x = 6; x < 20 && data.gates.Count < standCount; x++)
+            {
+                int node = Node(x, standY);
+                if (data.gates.Exists(g => Math.Abs(X(g.node) - x) < 2) ||
+                    data.taxiways.Exists(e => e.a == node || e.b == node)) continue;
+                bool buildable = true;
+                for (int y = standY; y < profile.Spine; y++)
+                    buildable &= AirportContent.SiteAllows(site, x, y);
+                if (!buildable) continue;
+                ExtendCampaignSpur(data, x, standY, profile.Spine);
+                data.gates.Add(new Gate { id = data.gates.Count + 1, node = node, medium = true, large = data.gates.Count == 2 });
+            }
+            if (stage >= FacilityStage(AirportFacility.DepartureRunway))
+            {
+                data.auxiliaryRunway = true;
+                ExtendCampaignSpur(data, X(AuxEntry), Y(AuxEntry), Math.Max(profile.Spine, 7));
+                int bypass = profile.Spine + 1;
+                for (int x = 5; x < 20; x++)
+                    AddCampaignLink(data, Node(x, bypass), Node(x + 1, bypass));
+                for (int x = 5; x <= 20; x += 3)
+                    AddCampaignLink(data, Node(x, profile.Spine), Node(x, bypass));
+            }
+            var airport = new AirportModel(data);
+            airport.Spawn(false, true);
+            return airport;
+        }
+
+        private static void ExtendCampaignSpur(AirportData data, int x, int fromY, int toY)
+        {
+            for (int y = fromY; y < toY; y++)
+                AddCampaignLink(data, Node(x, y), Node(x, y + 1));
+        }
+
+        private static void AddCampaignLink(AirportData data, int a, int b)
+        {
+            if (!data.taxiways.Exists(edge => edge.a == a && edge.b == b))
+                data.taxiways.Add(new Taxiway { a = a, b = b });
+        }
 
         private static AirportData NewAirport(int seed, AirportSite site, AirportDifficulty difficulty)
         {
@@ -681,7 +734,7 @@ namespace AirportFlow
 
         public void Tick()
         {
-            if (Ended || Data.reward || MissionFinished) return;
+            if (Ended || Data.reward || MissionFinished || CampaignCleared) return;
             const float dt = Step;
             Data.time += dt;
             if (RunwayOccupied) RunwayBusySeconds += dt;
@@ -745,6 +798,7 @@ namespace AirportFlow
                         Transition(flight, FlightState.Departed);
                         Finish(flight);
                         RemoveFlight(i, flight);
+                        if (CampaignCleared) return;
                         continue;
                 }
             }
@@ -795,7 +849,7 @@ namespace AirportFlow
                 data.serviceUpgrades < 0 || data.serviceUpgrades > AirportBalance.MaxServiceUpgrades ||
                 !Enum.IsDefined(typeof(GatePolicy), data.gatePolicy) ||
                 !Enum.IsDefined(typeof(AirportSite), data.site) || !Enum.IsDefined(typeof(AirportStage), data.stage) ||
-                !Enum.IsDefined(typeof(AirportDifficulty), data.difficulty) ||
+                !Enum.IsDefined(typeof(AirportDifficulty), data.difficulty) || !ValidCampaignSave(data) ||
                 !Enum.IsDefined(typeof(AirportEvent), data.airportEvent) || data.eventIndex < 0 ||
                 !Finite(data.eventAt) || !Finite(data.nextEventAt) ||
                 (data.eventApplied && data.airportEvent == AirportEvent.None) ||

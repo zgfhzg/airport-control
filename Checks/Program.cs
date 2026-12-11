@@ -96,36 +96,64 @@ Check(relaxed.Data.rating > standard.Data.rating && standard.Data.rating > exper
     "difficulty also changes the rating loss for a diversion");
 Console.WriteLine("PASS difficulty tuning, saved selection, and legacy Standard restoration");
 
-int clearedIncheon = 0;
-Check(AirportCampaign.IsUnlocked(clearedIncheon, AirportDifficulty.Relaxed) &&
-    !AirportCampaign.IsUnlocked(clearedIncheon, AirportDifficulty.Standard) &&
-    !AirportCampaign.IsUnlocked(clearedIncheon, AirportDifficulty.Expert), "new airport opens only Easy");
-var easyIncheon = new AirportModel(12, AirportSite.Incheon, AirportDifficulty.Relaxed);
-easyIncheon.Data.stage = AirportStage.International;
-easyIncheon.Data.flightsHandled = 17;
-Check(AirportCampaign.RecordClear(0, easyIncheon) == 0, "one flight short never unlocks the next difficulty");
-easyIncheon.Data.flightsHandled++;
-clearedIncheon = AirportCampaign.RecordClear(0, easyIncheon);
-Check(clearedIncheon == 1 && AirportCampaign.IsUnlocked(clearedIncheon, AirportDifficulty.Standard) &&
-    !AirportCampaign.IsUnlocked(clearedIncheon, AirportDifficulty.Expert) &&
-    AirportCampaign.RecordClear(clearedIncheon, easyIncheon) == 1, "Easy unlocks only Normal and replay is idempotent");
-var normalIncheon = new AirportModel(13, AirportSite.Incheon, AirportDifficulty.Standard);
-normalIncheon.Data.stage = AirportStage.Hub;
-normalIncheon.Data.flightsHandled = 34;
-Check(AirportCampaign.RecordClear(0, normalIncheon) == 0 &&
-    AirportCampaign.RecordClear(clearedIncheon, normalIncheon) == 2, "Normal cannot skip Easy and unlocks Hard");
-var hardIncheon = new AirportModel(14, AirportSite.Incheon, AirportDifficulty.Expert);
-hardIncheon.Data.stage = AirportStage.Hub;
-hardIncheon.Data.flightsHandled = 61;
-Check(AirportCampaign.RecordClear(2, hardIncheon) == 3 &&
-    AirportCampaign.ProgressKey(AirportSite.Incheon) != AirportCampaign.ProgressKey(AirportSite.Fukuoka) &&
-    WorldAirports.Selectable.Select(AirportCampaign.ProgressKey).Distinct().Count() == WorldAirports.Selectable.Length,
-    "Hard completes the campaign and airports have separate progression keys");
-normalIncheon.Data.rating = 0;
-Check(AirportCampaign.RecordClear(1, normalIncheon) == 1 &&
-    AirportCampaign.RecordClear(1, StartMission(AirportMission.Fukuoka)) == 1,
-    "failed operations and missions cannot advance airport difficulty");
-Console.WriteLine("PASS airport-specific difficulty locks, clear thresholds, replay and key isolation");
+Check(AirportCampaign.IsUnlocked(0, 1) && !AirportCampaign.IsUnlocked(0, 2) &&
+    !AirportCampaign.IsUnlocked(0, 5) && !AirportCampaign.IsUnlocked(10, 11), "a new airport starts at stage 1");
+Check(AirportCampaign.ClearCount(0, 1) == 4 && AirportCampaign.ClearCount(5, 1) == 5 &&
+    AirportCampaign.ClearCount(0, 2) == 7 && AirportCampaign.ClearCount(-1, 3) == 10,
+    "previous difficulty clears migrate without overwriting newer progress");
+Check(WorldAirports.Selectable.Select(AirportCampaign.ProgressKey).Distinct().Count() == WorldAirports.Selectable.Length,
+    "each airport has a separate stage progress key");
+foreach (var site in WorldAirports.Selectable)
+for (int stage = 1; stage <= StageCount; stage++)
+{
+    var airport = StartCampaignStage(12, site, stage);
+    int expectedGates = stage >= 7 ? 4 : stage >= 4 ? 3 : 2;
+    Check(IsValidSave(airport.Data) && airport.Data.flightsHandled == 0 && airport.Data.score == 0 &&
+        airport.CampaignGoal > 0 && airport.StageIndex == stage - 1 &&
+        airport.Data.difficulty == AirportCampaign.Difficulty(stage), "stage opens at its tier with a fresh ledger: " + site + " " + stage);
+    Check(airport.ConnectedStageGates() == expectedGates &&
+        airport.TerminalCount == (stage >= 7 ? 3 : stage >= 4 ? 2 : 1) &&
+        (stage >= 8 ? airport.AuxiliaryRunwayLinked : !airport.HasAuxiliaryRunway),
+        "each stage starts with connected facilities: " + site + " " + stage);
+    airport.Data.flightsHandled = airport.CampaignGoal - 1;
+    Check(AirportCampaign.RecordClear(stage - 1, airport) == stage - 1, "one departure short cannot clear");
+    airport.Data.flightsHandled++;
+    Check(AirportCampaign.RecordClear(stage - 1, airport) == stage &&
+        AirportCampaign.RecordClear(stage, airport) == stage &&
+        (stage == 1 || AirportCampaign.RecordClear(stage - 2, airport) == stage - 2),
+        "clear advances exactly one stage and replay or skips cannot advance it");
+    airport.Data.rating = 0;
+    Check(AirportCampaign.RecordClear(stage - 1, airport) == stage - 1, "a closed airport cannot clear");
+}
+Check(AirportCampaign.IsUnlocked(4, 5) && !AirportCampaign.IsUnlocked(4, 8) &&
+    AirportCampaign.IsUnlocked(7, 8) && !AirportCampaign.IsUnlocked(0, 5), "difficulty opens after its previous stage group");
+Check(AirportCampaign.RecordClear(1, StartMission(AirportMission.Fukuoka)) == 1, "missions do not advance stages");
+
+foreach (int stage in new[] { 1, 4, 8, 10 })
+{
+    var airport = StartCampaignStage(19, AirportSite.Incheon, stage);
+    if (stage > 1) airport.SetAutomation(true);
+    for (int i = 0; i < 18000 && !airport.CampaignCleared && !airport.Ended; i++)
+    {
+        if (stage == 1) Dispatch(airport);
+        else if (airport.Data.reward) airport.ClaimReward(airport.RewardChoices()[0]);
+        airport.Tick();
+        Check(IsValidSave(airport.Data), "active campaign reservations remain valid");
+    }
+    if (!airport.CampaignCleared)
+        Console.WriteLine(string.Join(" | ", airport.Data.flights.Select(f => f.id + ":" + f.state + ":" + f.node + ">" + f.next + " g" + f.gate + " " + f.waiting)) +
+            " deadlocks=" + airport.Deadlock.Count + " reason=" + airport.EndReason);
+    Check(airport.CampaignCleared && airport.Data.flightsHandled == airport.CampaignGoal,
+        "real arrivals complete the selected stage: " + stage + ", handled: " + airport.Data.flightsHandled + " at " + airport.Data.time + "s " + string.Join(" / ", airport.Log));
+    float timeAtClear = airport.Data.time;
+    var savedStage = new AirportModel(JsonSerializer.Deserialize<AirportData>(
+        JsonSerializer.Serialize(airport.Data, contentOptions), contentOptions));
+    Advance(savedStage, 1);
+    Check(savedStage.CampaignCleared && savedStage.Data.time == timeAtClear &&
+        savedStage.Data.score == airport.Data.score && savedStage.Data.campaignStage == stage,
+        "a completed stage stops the clock and restores without awarding duplicate points");
+}
+Console.WriteLine("PASS selectable stages across six airports, legacy migration, unlocks, replay, restoration, and complete flight loops");
 
 var fukuoka = AirportMission.Fukuoka;
 var freeOperations = new AirportModel(31, AirportSite.Incheon, AirportDifficulty.Expert);

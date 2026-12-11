@@ -13,6 +13,8 @@ namespace AirportFlow
     internal static class AirportContent
     {
         internal const float WarningSeconds = 28f;
+        // Standalone hub stages start with a fixed apron instead of a layout expanded over seven stages.
+        internal const float CampaignHubArrivalBuffer = 7f;
         internal const float RainSeparation = .6f, FogSeparation = 1f, ServiceDelayFactor = 1.25f, InspectionSeconds = 5f;
         // Each entry describes when that stage opens. The last entry continues as endless operations.
         internal static readonly (AirportStage Tier, int Flights, float Rating, int Gates, float Demand)[] Stages =
@@ -71,10 +73,19 @@ namespace AirportFlow
             (node == AuxEntry && Data.auxiliaryRunway);
 
         internal static int StageCount => AirportContent.Stages.Length - 1;
+        internal int CampaignGoal => AirportCampaign.FlightGoal(Data.campaignStage);
+        internal bool CampaignCleared => Data.campaignStage > 0 && !Ended && Mission == null && Data.flightsHandled >= CampaignGoal;
+
+        private static bool ValidCampaignSave(AirportData data) =>
+            data.campaignStage == 0 || (AirportCampaign.IsStage(data.campaignStage) &&
+                WorldAirports.Profile(data.site).Code != null && data.difficulty == AirportCampaign.Difficulty(data.campaignStage) &&
+                data.stage == AirportContent.Stages[data.campaignStage - 1].Tier);
+
         internal int StageIndex
         {
             get
             {
+                if (Data.campaignStage > 0) return Data.campaignStage - 1;
                 for (int i = StageCount; i > 0; i--)
                 {
                     var stage = AirportContent.Stages[i];
@@ -109,7 +120,8 @@ namespace AirportFlow
                 if (Growth == AirportStage.Hub)
                 {
                     float international = LiveContent.flightIntervals[(int)AirportStage.International];
-                    return international + (interval - international) * demand;
+                    float hub = international + (interval - international) * demand;
+                    return Data.campaignStage > 0 ? hub + AirportContent.CampaignHubArrivalBuffer : hub;
                 }
                 return interval + (LiveContent.flightIntervals[tier + 1] - interval) * demand;
             }
@@ -124,6 +136,7 @@ namespace AirportFlow
 
         private void UpdateGrowth()
         {
+            if (Data.campaignStage > 0) return;
             var next = NextStageGoal;
             if (!next.HasValue) return;
             var goal = next.Value;
