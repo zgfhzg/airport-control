@@ -308,8 +308,8 @@ namespace AirportFlow
                 var box = Box(difficultyChoices, "Difficulty " + difficulty, 24 + 360 * i, -150, 340, 247, 0, 1);
                 box.pivot = new Vector2(0, 1);
                 difficultyCards[i] = MakeButton(box, "", () => session.SelectDifficulty(difficulty), false, out _);
-                var strip = Box(box, "Runway gold stripe", 22, -25, 56, 5, 0, 1);
-                Panel(strip, ColorOf("#af7832"), false, 0);
+                var difficultyStripe = Box(box, "Runway gold stripe", 22, -25, 56, 5, 0, 1);
+                Panel(difficultyStripe, ColorOf("#af7832"), false, 0);
                 Label(Box(box, "Difficulty title", 22, 63, 295, 44, 0, .5f), AirportCampaign.Label(difficulty),
                     33, TextAnchor.MiddleLeft, Ink, true);
                 Label(Box(box, "Clear condition", 22, 14, 295, 34, 0, .5f),
