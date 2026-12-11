@@ -23,7 +23,6 @@ namespace AirportFlow
         private readonly Button continueGame;
         private readonly Text currentRun;
         private readonly Image newGameGraphic;
-        private readonly Image[] airportCards = new Image[WorldAirports.Selectable.Length];
         private readonly Text[] airportProgress = new Text[WorldAirports.Selectable.Length];
         private readonly Button[] difficultyCards = new Button[AirportCampaign.Difficulties.Length];
         private readonly Button[] stageCards = new Button[4];
@@ -280,14 +279,13 @@ namespace AirportFlow
                 int column = i % 2, row = i / 2;
                 var box = Box(mapChoices, profile.Name, 24 + column * 291, -119 - row * 117, 281, 106, 0, 1);
                 box.pivot = new Vector2(0, 1);
-                var button = MakeButton(box, "", () => session.SelectAirport(site), false, out _);
-                airportCards[i] = (Image)button.targetGraphic;
+                MakeButton(box, "", () => session.SelectAirport(site), false, out _);
                 Label(Box(box, "Airport code", 14, 17, 245, 22, 0, .5f), profile.Code, 15, TextAnchor.MiddleLeft, InkSoft, true);
                 Label(Box(box, "Airport name", 14, -12, 245, 31, 0, .5f), profile.Name, 22, TextAnchor.MiddleLeft, Ink, true);
                 airportProgress[i] = Label(Box(box, "Airport clears", -14, 17, 145, 22, 1, .5f),
                     "", 14, TextAnchor.MiddleRight, InkSoft, true);
             }
-            var cancelMap = Box(mapChoices, "Cancel airport selection", 24, -474, 572, 91, 0, 1);
+            var cancelMap = Box(mapChoices, "Back from airport selection", 24, -474, 572, 91, 0, 1);
             cancelMap.pivot = new Vector2(0, 1);
             MakeButton(cancelMap, "BACK", session.ExitAirportSelection, false, out _);
             mapChoices.gameObject.SetActive(false);
@@ -310,9 +308,9 @@ namespace AirportFlow
                 difficultyStatus[i] = Label(Box(box, "Unlock state", 22, -80, 295, 32, 0, .5f),
                     "", 17, TextAnchor.MiddleLeft, Ink, true);
             }
-            var difficultyBack = Box(difficultyChoices, "Choose another airport", 24, -420, 319, 90, 0, 1);
+            var difficultyBack = Box(difficultyChoices, "Back to airports", 24, -420, 319, 90, 0, 1);
             difficultyBack.pivot = new Vector2(0, 1);
-            MakeButton(difficultyBack, "CHOOSE AIRPORT", session.ReopenAirportPicker, false, out _);
+            MakeButton(difficultyBack, "BACK", session.ReopenAirportPicker, false, out _);
             difficultyChoices.gameObject.SetActive(false);
             stageChoices = Rect(modalCard, "Airport stage selection");
             for (int i = 0; i < stageCards.Length; i++)
@@ -328,9 +326,9 @@ namespace AirportFlow
                 stageStates[i] = Label(Box(box, "Stage status", 20, -74, 214, 38, 0, .5f),
                     "", 16, TextAnchor.MiddleLeft, Ink, true);
             }
-            var stageBack = Box(stageChoices, "Choose another difficulty", 24, -420, 319, 90, 0, 1);
+            var stageBack = Box(stageChoices, "Back to difficulties", 24, -420, 319, 90, 0, 1);
             stageBack.pivot = new Vector2(0, 1);
-            MakeButton(stageBack, "CHOOSE DIFFICULTY", session.ReopenDifficultyPicker, false, out _);
+            MakeButton(stageBack, "BACK", session.ReopenDifficultyPicker, false, out _);
             var endless = Box(stageChoices, "Endless operations", 777, -420, 319, 90, 0, 1);
             endless.pivot = new Vector2(0, 1);
             MakeButton(endless, "ENDLESS OPERATIONS", session.SelectEndless, false, out _);
@@ -1173,11 +1171,10 @@ namespace AirportFlow
             {
                 modalCard.sizeDelta = new Vector2(620, 590);
                 Set(modalHeading, "Choose an airport");
-                Set(modalBody, "");
+                Set(modalBody, "Tap an airport to choose a difficulty.");
                 for (int i = 0; i < WorldAirports.Selectable.Length; i++)
                 {
                     var site = WorldAirports.Selectable[i];
-                    airportCards[i].color = site == session.NextSite ? ColorOf("#efd498") : ColorOf("#e6edf1");
                     Set(airportProgress[i], session.ClearedStages(site) + "/" + AirportModel.StageCount + " CLEARED");
                 }
                 return;
@@ -1201,7 +1198,7 @@ namespace AirportFlow
                     (endless ? "  ·  Grow the airport continuously" : "  ·  Complete " + AirportCampaign.FlightGoal(session.NextStage) + " departures") +
                     (session.CanContinue ? ". Starting replaces the current game." : "."));
                 ModalAction(0, endless ? "START ENDLESS" : "START STAGE " + session.NextStage, session.Restart);
-                ModalAction(1, "CHOOSE STAGE", session.ReopenStagePicker);
+                ModalAction(1, "BACK", session.ReopenStagePicker);
                 ModalAction(2, "CANCEL", session.ExitAirportSelection);
                 return;
             }
